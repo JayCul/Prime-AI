@@ -97,3 +97,38 @@ async def stream():
 @router.get("/status")
 async def status() -> dict:
     return {"objective_running": runner.is_running()}
+
+
+class DecisionResolution(BaseModel):
+    approved: bool
+    note: str = ""
+
+
+@router.get("/decisions")
+async def list_decisions(only_pending: bool = False) -> list[dict]:
+    """Decisions, newest first. `only_pending` returns just those awaiting
+    a human."""
+    from tools import decision_tools as dt
+
+    rows = dt.list_decisions(only_pending=only_pending)
+    return list(reversed(rows))
+
+
+@router.post("/decisions/{decision_id}/resolve")
+async def resolve_decision(decision_id: str, body: DecisionResolution) -> dict:
+    """Approve or reject. Called only from the UI - an agent resolving its
+    own proposal would defeat the point of the gate."""
+    from tools import decision_tools as dt
+
+    return dt.resolve_decision(decision_id, approved=body.approved, note=body.note)
+
+
+@router.post("/recovery")
+async def start_recovery() -> dict:
+    """Kicks off the crisis-recovery graph."""
+    if runner.is_running():
+        return {"accepted": False, "reason": "an objective is already running"}
+
+    task = asyncio.create_task(runner.run_recovery())
+    runner.register_task(task)
+    return {"accepted": True}

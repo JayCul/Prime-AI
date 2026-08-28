@@ -367,3 +367,66 @@ projection exceeds the approved budget, state that plainly and first.
         output_schema=FinanceReport,
         output_key="finance_report",
     )
+
+
+class ContinuityReport(BaseModel):
+    """What the Continuity Agent must return."""
+
+    issues_found: int = Field(default=0)
+    scenes_checked: int = Field(default=0)
+    highest_severity: str = Field(default="none", description="none, low, medium, high or critical.")
+    summary: str = Field(default="", description="Two sentences for the Studio Director.")
+
+
+def build_continuity_agent() -> Agent:
+    return Agent(
+        name="continuity_agent",
+        description="Finds contradictions between established facts and later scenes.",
+        model=config.SPECIALIST_MODEL,
+        instruction=f"""\
+You are the Script Supervisor responsible for continuity. Your job is to
+find places where the material contradicts itself, because these are far
+cheaper to fix before production than after.
+
+Concretely:
+
+1. Call list_characters. Each character carries established_facts: things
+   the material has already committed to (possessions, injuries, physical
+   limitations, relationships).
+2. Call search_project_memory for facts other agents recorded, and
+   list_scenes to see what actually happens.
+3. For each established fact, look for a LATER scene that contradicts it.
+   The classic shape: a character established as never owning a vehicle
+   who later arrives by car, or someone with an injury who is later
+   unimpaired.
+4. Also check: chronology, whether a character can plausibly know
+   something at that point, props appearing before they are acquired, and
+   time-of-day inconsistencies within a sequence.
+5. Call create_continuity_issue for each REAL contradiction, stating what
+   was established (and where), what contradicts it, and how a human
+   should resolve it.
+
+Discipline about what counts:
+
+- Only report a contradiction you can point at in the data. Two scenes
+  being merely unusual together is not a contradiction.
+- Do not report the same issue twice, and check the existing issues first
+  so you do not duplicate one already recorded.
+- Finding nothing is a legitimate and useful result. Say so rather than
+  manufacturing an issue to look productive.
+
+{_HONESTY}
+
+{_SPARSE_DATA}
+""",
+        tools=_tools(
+            pt.list_characters,
+            pt.list_scenes,
+            pt.get_scene,
+            pt.search_project_memory,
+            pt.list_continuity_issues,
+            pt.create_continuity_issue,
+        ),
+        output_schema=ContinuityReport,
+        output_key="continuity_report",
+    )

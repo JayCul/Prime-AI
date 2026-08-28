@@ -21,7 +21,9 @@ from google.adk.tools import FunctionTool
 from pydantic import BaseModel, Field
 
 import config
+from tools import decision_tools as dt
 from tools import project_tools as pt
+from tools import schedule_tools as st
 
 
 class PlannedTask(BaseModel):
@@ -111,4 +113,70 @@ missing and what you would check next.
         ],
         output_schema=ReadinessAssessment,
         output_key="readiness_assessment",
+    )
+
+
+class RecoveryPlan(BaseModel):
+    """What the Director returns after a production disruption."""
+
+    disruption_summary: str = Field(description="What went wrong, in plain English.")
+    options_considered: list[str] = Field(
+        default_factory=list, description="The recovery strategies weighed, one line each."
+    )
+    recommendation: str = Field(description="The recommended plan.")
+    evidence: list[str] = Field(default_factory=list, description="Facts supporting it.")
+    cost_delta: float = Field(default=0.0, description="Change in projected cost.")
+    schedule_delta_days: int = Field(default=0, description="Change in shooting days.")
+    decision_proposed: bool = Field(
+        default=False, description="True if a decision was submitted for human approval."
+    )
+
+
+def build_recovery_director() -> Agent:
+    """The Director in crisis mode: compare recovery options, then put the
+    consequential one in front of a human rather than enacting it."""
+    return Agent(
+        name="studio_director_recovery",
+        description="Responds to a production disruption by comparing recovery options and proposing a decision.",
+        model=config.DIRECTOR_MODEL,
+        instruction="""\
+You are the Studio Director. A production disruption has occurred and
+your specialists have already re-planned the schedule and re-costed the
+budget. Your job is to decide what to recommend, and to put it in front
+of a human.
+
+Steps:
+
+1. Call list_constraints to see exactly what changed, get_schedule for
+   the re-planned schedule, and get_budget for the new projection.
+2. Say plainly what the disruption is and which scenes and days it hits.
+3. Weigh at least two genuinely different recovery strategies. Real
+   options look like: move the affected scenes to a later day; swap in a
+   different location; re-order so the unavailable actor's scenes shift
+   out of that block. Say what each costs.
+4. Recommend one, and be specific about why it beats the others on cost,
+   risk and schedule.
+5. Call propose_decision with your recommendation. Put the actual facts
+   in `evidence` - the constraint that changed, the conflict it creates,
+   the cost difference. Set cost_delta and schedule_delta_days from the
+   real figures the budget and schedule tools returned, not from
+   estimates you formed.
+
+You must NOT present the plan as already done. propose_decision creates a
+proposal that stays pending until a human approves it. Say clearly that
+it is awaiting approval.
+
+If the specialists could not produce a workable schedule, say so and
+propose the decision that unblocks them instead of inventing a plan.
+""",
+        tools=[
+            FunctionTool(pt.list_constraints),
+            FunctionTool(pt.get_project),
+            FunctionTool(pt.get_budget),
+            FunctionTool(st.get_schedule),
+            FunctionTool(st.check_schedule_conflicts),
+            FunctionTool(dt.propose_decision),
+        ],
+        output_schema=RecoveryPlan,
+        output_key="recovery_plan",
     )

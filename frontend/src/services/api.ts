@@ -92,3 +92,55 @@ export async function clearScript() {
   if (!res.ok) throw new Error(`clear failed: HTTP ${res.status}`);
   return res.json();
 }
+
+export interface Decision {
+  id: string;
+  title: string;
+  summary: string;
+  evidence: string[];
+  agents_consulted: string[];
+  impact_summary: string;
+  cost_delta: number;
+  schedule_delta_days: number;
+  status: string;
+  requires_human_approval: boolean;
+  created_at: string;
+}
+
+export interface CrisisStatus {
+  crisis_active: boolean;
+  disruptions: string[];
+  has_schedule: boolean;
+}
+
+export const getDecisions = () => getJson<Decision[]>(`/api/decisions`);
+export const getCrisisStatus = () => getJson<CrisisStatus>(`/api/crisis/status`);
+
+export async function resolveDecision(id: string, approved: boolean, note = "") {
+  const res = await fetch(`${BASE}/api/decisions/${id}/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ approved, note }),
+  });
+  if (!res.ok) throw new Error(`resolve failed: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function simulateCrisis() {
+  const res = await fetch(`${BASE}/api/crisis/simulate`, { method: "POST" });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.detail || `Crisis failed (HTTP ${res.status})`);
+  return body as { day_number: number; date: string; disruptions: string[]; affected_scenes: number[] };
+}
+
+export async function startRecovery() {
+  const res = await fetch(`${BASE}/api/recovery`, { method: "POST" });
+  if (!res.ok) throw new Error(`recovery failed: HTTP ${res.status}`);
+  return res.json() as Promise<{ accepted: boolean; reason?: string }>;
+}
+
+export async function clearCrisis() {
+  const res = await fetch(`${BASE}/api/crisis/clear`, { method: "POST" });
+  if (!res.ok) throw new Error(`clear failed: HTTP ${res.status}`);
+  return res.json();
+}

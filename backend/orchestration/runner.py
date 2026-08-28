@@ -49,6 +49,9 @@ _NODE_META: dict[str, tuple[AgentRole, str]] = {
     "research": (AgentRole.RESEARCH, "Researching locations, permits and conditions"),
     "scheduling": (AgentRole.SCHEDULING, "Building the shooting schedule"),
     "finance": (AgentRole.FINANCE, "Costing the production"),
+    "continuity": (AgentRole.CONTINUITY, "Checking continuity against established facts"),
+    "recovery_director": (AgentRole.STUDIO_DIRECTOR, "Comparing recovery strategies"),
+    "replan_done": (AgentRole.STUDIO_DIRECTOR, "Collecting re-plan results"),
     "analysis_done": (AgentRole.STUDIO_DIRECTOR, "Collecting specialist findings"),
     "director_synthesis": (AgentRole.STUDIO_DIRECTOR, "Synthesising production readiness"),
 }
@@ -63,6 +66,8 @@ _OUTPUT_KEYS: dict[str, str] = {
     "research": "research_report",
     "scheduling": "schedule_plan",
     "finance": "finance_report",
+    "continuity": "continuity_report",
+    "recovery_director": "recovery_plan",
     "director_synthesis": "readiness_assessment",
 }
 
@@ -194,7 +199,24 @@ def _set_agent_status(role: AgentRole, status: AgentStatus, last_action: str = "
     repo.put(repo_mod.AGENTS, agent)
 
 
-async def run_objective(objective_text: str, source_label: str = "Project Aurora (demo)") -> dict:
+async def run_recovery(
+    objective_text: str = "A production disruption has occurred. Re-plan the schedule, re-cost it, and recommend a recovery.",
+) -> dict:
+    """Runs the shorter crisis-recovery graph."""
+    from orchestration.workflow import build_recovery_workflow
+
+    return await run_objective(
+        objective_text,
+        source_label="Crisis recovery",
+        graph_builder=build_recovery_workflow,
+    )
+
+
+async def run_objective(
+    objective_text: str,
+    source_label: str = "Project Aurora (demo)",
+    graph_builder=None,
+) -> dict:
     """Runs one objective end to end. Returns the final assessment."""
     global _running, _current_run_id, _current_task
     if _running:
@@ -223,7 +245,7 @@ async def run_objective(objective_text: str, source_label: str = "Project Aurora
     seen_started: set[str] = set()
 
     try:
-        workflow = build_production_workflow()
+        workflow = (graph_builder or build_production_workflow)()
         runner = InMemoryRunner(node=workflow, app_name=APP_NAME)
         session_id = f"obj_{objective.id}"
         await runner.session_service.create_session(
@@ -374,6 +396,8 @@ def _completion_event_type(node_name: str) -> EventType:
         "scheduling": EventType.SCHEDULE_GENERATED,
         "finance": EventType.BUDGET_UPDATED,
         "script_ingest": EventType.SCREENPLAY_ANALYZED,
+        "continuity": EventType.CONTINUITY_ALERT_CREATED,
+        "recovery_director": EventType.SCHEDULE_REPLAN_REQUESTED,
     }.get(node_name, EventType.TASK_COMPLETED)
 
 
@@ -402,8 +426,30 @@ def _completion_message(node_name: str, output: Any) -> str:
         base = output.get("summary") or "Budget estimated."
         return f"{base} (${total:,.0f} projected, estimate)" if total else base
 
+    if node_name == "continuity":
+        n = output.get("issues_found", 0)
+        return output.get("summary") or (f"Continuity check complete: {n} issues." if n else "Continuity check complete: no contradictions found.")
+
+    if node_name == "recovery_director":
+        rec = output.get("recommendation") or "Recovery plan ready."
+        if output.get("decision_proposed"):
+            return f"{rec} Awaiting human approval."
+        return rec
+
     if node_name == "script_ingest":
         return output.get("summary") or "Screenplay broken down."
+
+    if node_name == "continuity":
+        n = output.get("issues_found", 0)
+        if output.get("summary"):
+            return output["summary"]
+        return f"Continuity check complete: {n} issues." if n else "Continuity check complete: no contradictions found."
+
+    if node_name == "recovery_director":
+        recommendation = output.get("recommendation") or "Recovery plan ready."
+        if output.get("decision_proposed"):
+            return f"{recommendation} Awaiting human approval."
+        return recommendation
 
     if node_name == "research":
         if output.get("unavailable"):

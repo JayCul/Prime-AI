@@ -126,6 +126,13 @@ def get_budget() -> dict:
     return data
 
 
+def list_continuity_issues() -> list[dict]:
+    """Returns continuity issues already recorded. Check this before
+    creating one so the same contradiction is not reported twice."""
+    rows = get_repo().list(repo_mod.CONTINUITY, ContinuityIssue, project_id=PROJECT_ID)
+    return [r.model_dump(mode="json") for r in rows]
+
+
 def search_project_memory(query: str) -> list[dict]:
     """Searches shared project memory for previously established facts,
     constraints and decisions. Prefer this over assuming; it is how

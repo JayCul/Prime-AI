@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import config
-from api import projects, script_upload, stream
+from api import crisis, projects, script_upload, stream
 from api.deps import bootstrap
 
 
@@ -41,6 +41,7 @@ app.add_middleware(
 app.include_router(projects.router)
 app.include_router(stream.router)
 app.include_router(script_upload.router)
+app.include_router(crisis.router)
 
 
 @app.get("/health")

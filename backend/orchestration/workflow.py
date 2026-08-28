@@ -101,3 +101,43 @@ def build_production_workflow() -> Workflow:
             Edge(from_node=finance, to_node=synthesis),
         ],
     )
+
+
+def build_recovery_workflow() -> Workflow:
+    """The crisis-recovery graph.
+
+        START -> scheduling -> finance -> recovery_director
+                     ^
+                     +-- continuity runs alongside scheduling
+
+    Deliberately shorter than the full production graph. A crisis needs a
+    re-plan, a re-cost and a recommendation, not a fresh screenplay
+    analysis - the creative work has not changed, only the constraints
+    around it. Keeping it short is also what makes the recovery legible
+    in a live demo rather than a three-minute wait.
+
+    Continuity runs in parallel because moving scenes between days can
+    create contradictions, and that check should not delay the re-plan.
+    """
+    from agents.director import build_recovery_director
+    from agents.specialists import build_continuity_agent
+
+    scheduling = node(build_scheduling_agent(), name="scheduling", timeout=SCHEDULING_TIMEOUT)
+    continuity = node(build_continuity_agent(), name="continuity", timeout=SPECIALIST_TIMEOUT)
+    replan_done = JoinNode(name="replan_done")
+    finance = node(build_finance_agent(), name="finance", timeout=FINANCE_TIMEOUT)
+    recovery = node(build_recovery_director(), name="recovery_director", timeout=SYNTHESIS_TIMEOUT)
+
+    return Workflow(
+        name="prime_ai_recovery",
+        description="Re-plan the schedule, re-cost it, check continuity, and recommend a decision.",
+        max_concurrency=3,
+        edges=[
+            Edge(from_node=START, to_node=scheduling),
+            Edge(from_node=START, to_node=continuity),
+            Edge(from_node=scheduling, to_node=replan_done),
+            Edge(from_node=continuity, to_node=replan_done),
+            Edge(from_node=replan_done, to_node=finance),
+            Edge(from_node=finance, to_node=recovery),
+        ],
+    )

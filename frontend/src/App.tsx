@@ -12,6 +12,8 @@ import BudgetPage from "./features/budget/BudgetPage";
 import ResearchPage from "./features/research/ResearchPage";
 import NewAnalysisPage from "./features/newanalysis/NewAnalysisPage";
 import HistoryPage from "./features/history/HistoryPage";
+import DecisionsPage from "./features/decisions/DecisionsPage";
+import CrisisPanel from "./features/crisis/CrisisPanel";
 
 const NAV = [
   { to: "/new", label: "New analysis" },
@@ -21,6 +23,8 @@ const NAV = [
   { to: "/budget", label: "Budget" },
   { to: "/research", label: "Research" },
   { to: "/continuity", label: "Continuity" },
+  { to: "/decisions", label: "Decisions" },
+  { to: "/crisis", label: "Crisis" },
   { to: "/activity", label: "Activity" },
   { to: "/history", label: "History" },
 ];
@@ -33,6 +37,8 @@ const TITLES: Record<string, string> = {
   "/budget": "Budget",
   "/research": "Research",
   "/continuity": "Continuity",
+  "/decisions": "Decisions",
+  "/crisis": "Crisis Simulation",
   "/activity": "Activity",
   "/history": "Analysis History",
 };
@@ -187,6 +193,22 @@ export default function App() {
               }
             />
             <Route path="/history" element={<HistoryPage refreshKey={historyKey} />} />
+            <Route
+              path="/decisions"
+              element={<DecisionsPage onResolved={() => setHistoryKey((k) => k + 1)} />}
+            />
+            <Route
+              path="/crisis"
+              element={
+                <CrisisPanel
+                  running={running}
+                  onStarted={() => {
+                    setRunning(true);
+                    setHistoryKey((k) => k + 1);
+                  }}
+                />
+              }
+            />
             <Route path="/overview" element={<OverviewPage overview={overview} events={events} />} />
             <Route path="/agents" element={<AgentsPage agents={agents} events={events} />} />
             <Route path="/script" element={<ScriptPage />} />
