@@ -167,3 +167,80 @@ async def get_schedule(project_id: str) -> dict:
         "days": days,
         "total_estimated_cost": round(sum(d.estimated_cost for d in current.days), 2),
     }
+
+
+@router.get("/{project_id}/post-production")
+async def post_production(project_id: str) -> dict:
+    """Post-production status, derived entirely from real project state.
+
+    Deliberately does NOT invent capture data. Prime AI plans a shoot; it
+    does not observe one, so there is no honest way to report "42 of 47
+    scenes filmed". Reporting that anyway would be exactly the kind of
+    fabricated dashboard the brief warns against.
+
+    What it CAN say truthfully:
+      - which scenes have no scheduled coverage (a real gap: after the
+        crisis re-plan, dropped scenes show up here immediately)
+      - which scenes imply VFX or audio post work, from their own
+        special_requirements
+      - which continuity issues are still unresolved and would follow the
+        film into the edit
+    """
+    repo = get_repo()
+    scenes = repo.list(repo_mod.SCENES, Scene, project_id=project_id)
+    if not scenes:
+        return {"has_data": False}
+
+    schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=project_id)
+    current = next((s for s in schedules if not s.superseded), None)
+
+    scheduled: set[int] = set()
+    if current:
+        for day in current.days:
+            scheduled.update(day.scene_numbers)
+
+    locations = {l.id: l.name for l in repo.list(repo_mod.LOCATIONS, Location, project_id=project_id)}
+
+    def _needs(scene: Scene, *keywords: str) -> bool:
+        haystack = " ".join(scene.special_requirements).lower()
+        return any(k in haystack for k in keywords)
+
+    unscheduled = [
+        {
+            "number": s.number,
+            "heading": s.heading,
+            "location": locations.get(s.location_id or "", "Unassigned"),
+            "complexity": s.complexity,
+        }
+        for s in sorted(scenes, key=lambda s: s.number)
+        if s.number not in scheduled
+    ]
+
+    vfx = [
+        {"number": s.number, "heading": s.heading, "requirements": s.special_requirements}
+        for s in sorted(scenes, key=lambda s: s.number)
+        if _needs(s, "vfx", "effect", "plate", "cgi")
+    ]
+    audio = [
+        {"number": s.number, "heading": s.heading, "requirements": s.special_requirements}
+        for s in sorted(scenes, key=lambda s: s.number)
+        if _needs(s, "adr", "sound", "audio", "rain", "crowd")
+    ]
+
+    continuity = repo.list(repo_mod.CONTINUITY, ContinuityIssue, project_id=project_id)
+    unresolved = [
+        c.model_dump(mode="json") for c in continuity if c.status.value in ("open", "acknowledged")
+    ]
+
+    return {
+        "has_data": True,
+        "has_schedule": current is not None,
+        "total_scenes": len(scenes),
+        "scheduled_scenes": len(scheduled),
+        "unscheduled_scenes": unscheduled,
+        "vfx_scenes": vfx,
+        "audio_scenes": audio,
+        "unresolved_continuity": unresolved,
+        # Stated explicitly so the UI cannot imply we know more than we do.
+        "capture_tracking_available": False,
+    }

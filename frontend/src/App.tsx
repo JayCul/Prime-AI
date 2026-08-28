@@ -14,6 +14,7 @@ import NewAnalysisPage from "./features/newanalysis/NewAnalysisPage";
 import HistoryPage from "./features/history/HistoryPage";
 import DecisionsPage from "./features/decisions/DecisionsPage";
 import SchedulePage from "./features/schedule/SchedulePage";
+import PostProductionPage from "./features/post/PostProductionPage";
 import CrisisPanel from "./features/crisis/CrisisPanel";
 
 const NAV = [
@@ -25,6 +26,7 @@ const NAV = [
   { to: "/budget", label: "Budget" },
   { to: "/research", label: "Research" },
   { to: "/continuity", label: "Continuity" },
+  { to: "/post", label: "Post-Production" },
   { to: "/decisions", label: "Decisions" },
   { to: "/crisis", label: "Crisis" },
   { to: "/activity", label: "Activity" },
@@ -40,6 +42,7 @@ const TITLES: Record<string, string> = {
   "/budget": "Budget",
   "/research": "Research",
   "/continuity": "Continuity",
+  "/post": "Post-Production",
   "/decisions": "Decisions",
   "/crisis": "Crisis Simulation",
   "/activity": "Activity",
@@ -219,6 +222,7 @@ export default function App() {
             <Route path="/budget" element={<BudgetPage overview={overview} />} />
             <Route path="/research" element={<ResearchPage />} />
             <Route path="/continuity" element={<ContinuityPage />} />
+            <Route path="/post" element={<PostProductionPage />} />
             <Route path="/activity" element={<ActivityPage events={events} />} />
           </Routes>
         </main>

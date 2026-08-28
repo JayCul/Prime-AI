@@ -112,9 +112,16 @@ async def research_topic(objective: str, queries: str) -> dict:
             client.search(
                 objective=objective,
                 search_queries=query_list,
-                # 'base' balances quality against latency; the demo cannot
-                # afford a slow processor on the critical path.
-                mode="base",
+                # 'advanced' is the documented default and the highest
+                # quality mode, which matters because these results become
+                # citations a user can click.
+                #
+                # Do NOT trust the SDK's type hint here: it declares
+                # Literal['turbo','fast','basic','advanced'], but the live
+                # API rejected 'base' with a 422 listing a different and
+                # longer set of valid modes. Verified against the real
+                # endpoint, not the stub.
+                mode="advanced",
                 max_chars_total=6000,
             ),
             timeout=45.0,
