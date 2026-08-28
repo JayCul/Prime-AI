@@ -11,11 +11,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import config
+from api import projects
+from api.deps import bootstrap
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Phase 2 creates the schema and seeds Project Aurora here.
+    bootstrap()  # create schema + seed Project Aurora (idempotent)
     yield
 
 
@@ -34,6 +36,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.include_router(projects.router)
 
 
 @app.get("/health")
