@@ -29,6 +29,11 @@ PARALLEL_API_KEY = os.environ.get("PARALLEL_API_KEY", "")
 # --- Persistence ----------------------------------------------------------
 DB_PATH = BACKEND_ROOT / os.environ.get("PRIME_AI_DB_PATH", "prime_ai.db")
 
+# --- Orchestration --------------------------------------------------------
+# Hard ceiling on one analysis run. A hung agent must not be able to wedge
+# the studio indefinitely.
+RUN_TIMEOUT_SECONDS = float(os.environ.get("PRIME_AI_RUN_TIMEOUT_SECONDS", "420"))
+
 # --- CORS -----------------------------------------------------------------
 FRONTEND_URL = os.environ.get("PRIME_AI_FRONTEND_URL", "http://localhost:5173")
 

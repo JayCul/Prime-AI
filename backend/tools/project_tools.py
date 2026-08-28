@@ -44,6 +44,28 @@ def get_project() -> dict:
     return project.model_dump(mode="json") if project else {"error": "project not found"}
 
 
+def get_screenplay_text(max_chars: int = 40000) -> dict:
+    """Returns the uploaded screenplay's raw text, if the user supplied one.
+
+    Call this FIRST when analysing the screenplay. If `has_screenplay` is
+    false, no script was uploaded and you should work from the structured
+    scene data via list_scenes instead.
+
+    Args:
+        max_chars: truncate beyond this many characters.
+    """
+    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    text = project.screenplay_text if project else ""
+    if not text:
+        return {"has_screenplay": False, "text": "", "truncated": False}
+    return {
+        "has_screenplay": True,
+        "text": text[:max_chars],
+        "truncated": len(text) > max_chars,
+        "total_characters": len(text),
+    }
+
+
 def list_scenes(limit: int = 60) -> list[dict]:
     """Returns every scene with its heading, location, characters, props,
     complexity and dependencies. Use this before reasoning about the

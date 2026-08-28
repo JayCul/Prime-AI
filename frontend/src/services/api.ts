@@ -43,3 +43,52 @@ export function subscribeToEvents(onEvent: (event: AgentEvent) => void): () => v
   });
   return () => source.close();
 }
+
+export interface AnalysisRun {
+  id: string;
+  objective_text: string;
+  source_label: string;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+  readiness_percent: number | null;
+  summary: string;
+  blocking_issues: string[];
+  agents_run: string[];
+  error: string;
+}
+
+export interface ScriptStatus {
+  has_screenplay: boolean;
+  characters: number;
+  preview: string;
+}
+
+export const getRuns = () => getJson<AnalysisRun[]>(`/api/runs`);
+export const getScriptStatus = () => getJson<ScriptStatus>(`/api/script/status`);
+
+export async function cancelObjective() {
+  const res = await fetch(`${BASE}/api/objectives/cancel`, { method: "POST" });
+  if (!res.ok) throw new Error(`cancel failed: HTTP ${res.status}`);
+  return res.json() as Promise<{ cancelled: boolean }>;
+}
+
+export async function uploadScript(file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${BASE}/api/script/upload`, { method: "POST", body: form });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // FastAPI puts the human-readable reason in `detail`; surfacing it is
+    // the difference between "upload failed" and "that PDF is a scan".
+    throw new Error(body?.detail || `Upload failed (HTTP ${res.status})`);
+  }
+  return body as { uploaded: boolean; filename: string; characters: number; preview: string };
+}
+
+export async function clearScript() {
+  const res = await fetch(`${BASE}/api/script`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`clear failed: HTTP ${res.status}`);
+  return res.json();
+}

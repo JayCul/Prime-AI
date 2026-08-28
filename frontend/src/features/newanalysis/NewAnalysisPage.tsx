@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState } from "react";
+import { clearScript, getScriptStatus, submitObjective, uploadScript } from "../../services/api";
+import type { ScriptStatus } from "../../services/api";
+
+const DEFAULT_OBJECTIVE = "Prepare this film for production.";
+
+export default function NewAnalysisPage({
+  running,
+  onStarted,
+}: {
+  running: boolean;
+  onStarted: () => void;
+}) {
+  const [script, setScript] = useState<ScriptStatus | null>(null);
+  const [objective, setObjective] = useState(DEFAULT_OBJECTIVE);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const refresh = () => getScriptStatus().then(setScript).catch(() => setScript(null));
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const onPick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await uploadScript(file);
+      setNotice(`Loaded ${result.filename} (${result.characters.toLocaleString()} characters).`);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const onUseDemo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await clearScript();
+      setNotice("Reverted to the bundled Project Aurora screenplay.");
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onStart = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await submitObjective(objective.trim() || DEFAULT_OBJECTIVE);
+      if (!result.accepted) {
+        setError(result.reason || "Could not start the analysis.");
+        return;
+      }
+      onStarted();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid" style={{ gap: 16, maxWidth: 780 }}>
+      <div className="panel">
+        <p className="panel-title">1 · Screenplay</p>
+
+        {script?.has_screenplay ? (
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className="pill online">
+                <span className="dot" />
+                Your screenplay loaded
+              </span>
+              <span className="mono" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                {script.characters.toLocaleString()} characters
+              </span>
+            </div>
+            <pre
+              style={{
+                marginTop: 12,
+                padding: 12,
+                background: "var(--panel-raised)",
+                borderRadius: 8,
+                fontSize: 11,
+                color: "var(--text-muted)",
+                maxHeight: 150,
+                overflow: "auto",
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              {script.preview}
+            </pre>
+            <button className="btn" style={{ marginTop: 10 }} onClick={onUseDemo} disabled={busy}>
+              Use the demo screenplay instead
+            </button>
+          </div>
+        ) : (
+          <div>
+            <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6 }}>
+              Upload your screenplay as a <strong>PDF</strong>, <strong>.txt</strong> or{" "}
+              <strong>.fountain</strong> file, or run the analysis against the bundled Project Aurora
+              demo.
+            </p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.txt,.fountain,.md"
+              onChange={(e) => onPick(e.target.files?.[0])}
+              disabled={busy}
+              style={{ fontSize: 12.5, color: "var(--text-muted)" }}
+            />
+            <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
+              Text-based PDFs only. Scanned or image-only PDFs cannot be read and will be rejected
+              rather than analysed as an empty script.
+            </p>
+          </div>
+        )}
+
+        {notice && (
+          <div style={{ marginTop: 12, fontSize: 12.5, color: "var(--teal)" }}>{notice}</div>
+        )}
+        {error && (
+          <div
+            style={{
+              marginTop: 12,
+              fontSize: 12.5,
+              color: "var(--red-bright)",
+              background: "var(--red-dim)",
+              padding: "9px 12px",
+              borderRadius: 8,
+              lineHeight: 1.5,
+            }}
+          >
+            {error}
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <p className="panel-title">2 · Objective</p>
+        <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6 }}>
+          Tell the Studio Director what you want. It will decide which specialists to involve.
+        </p>
+        <input
+          value={objective}
+          onChange={(e) => setObjective(e.target.value)}
+          disabled={busy || running}
+          style={{
+            width: "100%",
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--border)",
+            background: "var(--panel-raised)",
+            color: "var(--text)",
+            fontFamily: "var(--font-body)",
+            fontSize: 13,
+          }}
+        />
+      </div>
+
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <button className="btn btn-primary" onClick={onStart} disabled={busy || running}>
+          {running ? "Analysis running…" : "Start analysis"}
+        </button>
+        {running && (
+          <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>
+            Watch progress on Overview, or cancel from the header.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

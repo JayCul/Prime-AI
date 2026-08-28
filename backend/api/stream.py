@@ -15,7 +15,10 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from api.deps import get_repo
+from domain.models import AnalysisRun, Project
 from orchestration import events, runner
+from persistence import repository as repo_mod
 from tools.project_tools import PROJECT_ID
 
 router = APIRouter(prefix="/api", tags=["agents"])
@@ -32,8 +35,31 @@ async def submit_objective(body: ObjectiveRequest) -> dict:
     if runner.is_running():
         return {"accepted": False, "reason": "an objective is already running"}
 
-    asyncio.create_task(runner.run_objective(body.text))
-    return {"accepted": True}
+    # Label the run by what it actually analysed, so history distinguishes
+    # an uploaded screenplay from the bundled demo.
+    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    has_upload = bool(project and project.screenplay_text)
+    source_label = "Uploaded screenplay" if has_upload else "Project Aurora (demo)"
+
+    task = asyncio.create_task(runner.run_objective(body.text, source_label=source_label))
+    runner.register_task(task)
+    return {"accepted": True, "source": source_label}
+
+
+@router.post("/objectives/cancel")
+async def cancel_objective() -> dict:
+    """Stops an in-flight run. Without this, a hung agent wedges the whole
+    studio until the process is restarted."""
+    cancelled = await runner.cancel_current()
+    return {"cancelled": cancelled}
+
+
+@router.get("/runs")
+async def list_runs(limit: int = 25) -> list[dict]:
+    """Analysis history, newest first."""
+    runs = get_repo().list(repo_mod.RUNS, AnalysisRun, project_id=PROJECT_ID)
+    runs.sort(key=lambda r: r.started_at, reverse=True)
+    return [r.model_dump(mode="json") for r in runs[:limit]]
 
 
 @router.get("/events")

@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { getOverview, getStatus, submitObjective } from "./services/api";
+import { cancelObjective, getOverview, getStatus } from "./services/api";
 import type { ProjectOverview } from "./types/domain";
 import { useAgentStream } from "./hooks/useAgentStream";
 import OverviewPage from "./features/overview/OverviewPage";
@@ -10,8 +10,11 @@ import ActivityPage from "./features/activity/ActivityPage";
 import ContinuityPage from "./features/continuity/ContinuityPage";
 import BudgetPage from "./features/budget/BudgetPage";
 import ResearchPage from "./features/research/ResearchPage";
+import NewAnalysisPage from "./features/newanalysis/NewAnalysisPage";
+import HistoryPage from "./features/history/HistoryPage";
 
 const NAV = [
+  { to: "/new", label: "New analysis" },
   { to: "/overview", label: "Overview" },
   { to: "/agents", label: "Agents" },
   { to: "/script", label: "Script" },
@@ -19,9 +22,11 @@ const NAV = [
   { to: "/research", label: "Research" },
   { to: "/continuity", label: "Continuity" },
   { to: "/activity", label: "Activity" },
+  { to: "/history", label: "History" },
 ];
 
 const TITLES: Record<string, string> = {
+  "/new": "New Analysis",
   "/overview": "Studio Command Center",
   "/agents": "Agent Network",
   "/script": "Script Intelligence",
@@ -29,11 +34,17 @@ const TITLES: Record<string, string> = {
   "/research": "Research",
   "/continuity": "Continuity",
   "/activity": "Activity",
+  "/history": "Analysis History",
 };
 
 export default function App() {
   const [overview, setOverview] = useState<ProjectOverview | null>(null);
   const [running, setRunning] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
+  // Null until the first successful poll. If the backend is unreachable we
+  // must NOT keep showing "running" - that was the old bug: a failed poll
+  // was swallowed and the UI span forever.
+  const [backendUp, setBackendUp] = useState<boolean | null>(null);
   const { events, agents, refreshAgents } = useAgentStream();
   const location = useLocation();
 
@@ -56,13 +67,18 @@ export default function App() {
     const id = setInterval(async () => {
       try {
         const status = await getStatus();
-        setRunning(status.objective_running);
+        setBackendUp(true);
+        setRunning((wasRunning) => {
+          if (wasRunning && !status.objective_running) setHistoryKey((k) => k + 1);
+          return status.objective_running;
+        });
         if (status.objective_running) {
           refresh();
           refreshAgents();
         }
       } catch {
-        /* ignore transient */
+        // Surface it instead of leaving a spinner up forever.
+        setBackendUp(false);
       }
     }, 2500);
     return () => clearInterval(id);
@@ -77,9 +93,14 @@ export default function App() {
     }
   }, [running]);
 
-  const onRun = async () => {
-    await submitObjective("Prepare Project Aurora for production.");
-    setRunning(true);
+  const onCancel = async () => {
+    try {
+      await cancelObjective();
+    } catch {
+      /* the poll will correct the state regardless */
+    }
+    setRunning(false);
+    setHistoryKey((k) => k + 1);
   };
 
   const openIssues = overview?.counts.open_continuity_issues ?? 0;
@@ -128,19 +149,44 @@ export default function App() {
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {backendUp === false && (
+              <span className="pill failed">
+                <span className="dot" />
+                Backend unreachable
+              </span>
+            )}
             <span className={`pill ${running ? "working" : "online"}`}>
               <span className="dot" />
               {running ? "Agents working" : "Idle"}
             </span>
-            <button className="btn btn-primary" onClick={onRun} disabled={running}>
-              {running ? "Running…" : "Prepare for production"}
-            </button>
+            {running ? (
+              <button className="btn" onClick={onCancel}>
+                Cancel run
+              </button>
+            ) : (
+              <NavLink to="/new" className="btn btn-primary" style={{ textDecoration: "none" }}>
+                New analysis
+              </NavLink>
+            )}
           </div>
         </header>
 
         <main className="page">
           <Routes>
             <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route
+              path="/new"
+              element={
+                <NewAnalysisPage
+                  running={running}
+                  onStarted={() => {
+                    setRunning(true);
+                    setHistoryKey((k) => k + 1);
+                  }}
+                />
+              }
+            />
+            <Route path="/history" element={<HistoryPage refreshKey={historyKey} />} />
             <Route path="/overview" element={<OverviewPage overview={overview} events={events} />} />
             <Route path="/agents" element={<AgentsPage agents={agents} events={events} />} />
             <Route path="/script" element={<ScriptPage />} />

@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
+import config
 from api.deps import get_repo
 from domain.enums import AgentRole, AgentStatus, EventType, TaskStatus
-from domain.models import AgentInfo, Objective
+from domain.models import AgentInfo, AnalysisRun, Objective
 from orchestration import events
 from orchestration.workflow import build_production_workflow
 from persistence import repository as repo_mod
@@ -24,6 +26,18 @@ from tools.project_tools import PROJECT_ID
 
 APP_NAME = "prime_ai"
 USER_ID = "producer"
+
+# Hard ceiling on a whole run, from config so it is tunable per
+# deployment. Without this, a single agent stuck in a tool-call loop hangs
+# the graph forever AND permanently blocks every future run via the
+# _running guard - observed in testing: a run stalled mid-Creative and sat
+# there for 22 minutes with no error and no way out short of restarting
+# the process.
+RUN_TIMEOUT_SECONDS = config.RUN_TIMEOUT_SECONDS
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 # Maps workflow node names to the agent role and the human-readable
 # language the UI should show while that node runs.
@@ -47,10 +61,50 @@ _OUTPUT_KEYS: dict[str, str] = {
 }
 
 _running = False
+_current_task: "asyncio.Task | None" = None
+_current_run_id: Optional[str] = None
 
 
 def is_running() -> bool:
     return _running
+
+
+def current_run_id() -> Optional[str]:
+    return _current_run_id
+
+
+def register_task(task: "asyncio.Task") -> None:
+    """Lets the API cancel an in-flight run."""
+    global _current_task
+    _current_task = task
+
+
+async def cancel_current() -> bool:
+    """Cancels a running objective so the studio is usable again without
+    restarting the backend."""
+    global _current_task
+    if _current_task is None or _current_task.done():
+        _force_idle("cancelled")
+        return False
+    _current_task.cancel()
+    return True
+
+
+def _force_idle(reason: str) -> None:
+    """Last-resort unstick. Always leaves the app usable."""
+    global _running, _current_task, _current_run_id
+    _reset_all_agents()
+    if _current_run_id:
+        repo = get_repo()
+        run = repo.get(repo_mod.RUNS, _current_run_id, AnalysisRun)
+        if run and run.status == TaskStatus.RUNNING:
+            run.status = TaskStatus.FAILED
+            run.error = reason
+            run.finished_at = _utcnow()
+            repo.put(repo_mod.RUNS, run)
+    _running = False
+    _current_task = None
+    _current_run_id = None
 
 
 def _mark_node_complete(role: AgentRole, activity: str, node_name: str, output: Any) -> None:
@@ -106,14 +160,20 @@ def _set_agent_status(role: AgentRole, status: AgentStatus, last_action: str = "
     repo.put(repo_mod.AGENTS, agent)
 
 
-async def run_objective(objective_text: str) -> dict:
+async def run_objective(objective_text: str, source_label: str = "Project Aurora (demo)") -> dict:
     """Runs one objective end to end. Returns the final assessment."""
-    global _running
+    global _running, _current_run_id, _current_task
     if _running:
         return {"error": "an objective is already running"}
     _running = True
 
     repo = get_repo()
+    run = AnalysisRun(
+        project_id=PROJECT_ID, objective_text=objective_text, source_label=source_label
+    )
+    repo.put(repo_mod.RUNS, run)
+    _current_run_id = run.id
+
     objective = Objective(project_id=PROJECT_ID, text=objective_text, status=TaskStatus.RUNNING)
     repo.put(repo_mod.OBJECTIVES, objective)
 
@@ -136,36 +196,50 @@ async def run_objective(objective_text: str) -> dict:
             app_name=APP_NAME, user_id=USER_ID, session_id=session_id
         )
 
-        async for event in runner.run_async(
-            user_id=USER_ID,
-            session_id=session_id,
-            new_message=types.Content(role="user", parts=[types.Part(text=objective_text)]),
-        ):
-            name = _node_name(event)
-            if not name or name not in _NODE_META:
-                continue
-            role, activity = _NODE_META[name]
+        async def _consume() -> None:
+            async for event in runner.run_async(
+                user_id=USER_ID,
+                session_id=session_id,
+                new_message=types.Content(role="user", parts=[types.Part(text=objective_text)]),
+            ):
+                name = _node_name(event)
+                if not name or name not in _NODE_META:
+                    continue
+                role, activity = _NODE_META[name]
 
-            # ADK emits the completion event for a node; we synthesise the
-            # "started" moment the first time we see that node so the UI
-            # can show work in progress rather than only results.
-            if name not in seen_started:
-                seen_started.add(name)
-                _set_agent_status(role, AgentStatus.WORKING, activity)
-                events.emit(
-                    PROJECT_ID,
-                    EventType.TASK_STARTED,
-                    f"{role.value.replace('_', ' ').title()}: {activity}",
-                    actor=role,
-                    detail={"node": name},
-                )
+                # ADK emits the completion event for a node; we synthesise the
+                # "started" moment the first time we see that node so the UI
+                # can show work in progress rather than only results.
+                if name not in seen_started:
+                    seen_started.add(name)
+                    _set_agent_status(role, AgentStatus.WORKING, activity)
+                    events.emit(
+                        PROJECT_ID,
+                        EventType.TASK_STARTED,
+                        f"{role.value.replace('_', ' ').title()}: {activity}",
+                        actor=role,
+                        detail={"node": name},
+                    )
 
-            output = getattr(event, "output", None)
-            if output is None:
-                continue
+                output = getattr(event, "output", None)
+                if output is None:
+                    continue
 
-            outputs[name] = output
-            _mark_node_complete(role, activity, name, output)
+                outputs[name] = output
+                _mark_node_complete(role, activity, name, output)
+
+        # The hard ceiling. A hung agent must not be able to wedge the
+        # studio permanently; partial results collected so far are still
+        # used below, so a timeout degrades rather than loses everything.
+        try:
+            await asyncio.wait_for(_consume(), timeout=RUN_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            events.emit(
+                PROJECT_ID,
+                EventType.TASK_FAILED,
+                f"Run exceeded {int(RUN_TIMEOUT_SECONDS)}s and was stopped. Partial results kept.",
+                actor=AgentRole.STUDIO_DIRECTOR,
+            )
 
         # LlmAgent-backed nodes deliver their structured result through
         # `output_key` into session state, NOT as a node output event -
@@ -195,6 +269,17 @@ async def run_objective(objective_text: str) -> dict:
         repo.put(repo_mod.OBJECTIVES, objective)
 
         duration_ms = int((time.monotonic() - started) * 1000)
+
+        run.status = TaskStatus.COMPLETED
+        run.finished_at = _utcnow()
+        run.duration_ms = duration_ms
+        run.agents_run = sorted(seen_started)
+        if isinstance(assessment, dict):
+            run.readiness_percent = assessment.get("readiness_percent")
+            run.summary = str(assessment.get("summary", ""))
+            issues = assessment.get("blocking_issues") or []
+            run.blocking_issues = [str(i) for i in issues if isinstance(i, (str, int))]
+        repo.put(repo_mod.RUNS, run)
         events.emit(
             PROJECT_ID,
             EventType.OBJECTIVE_COMPLETED,
@@ -205,7 +290,26 @@ async def run_objective(objective_text: str) -> dict:
 
         return {"objective_id": objective.id, "plan": plan, "assessment": assessment, "duration_ms": duration_ms}
 
+    except asyncio.CancelledError:
+        run.status = TaskStatus.FAILED
+        run.error = "Cancelled by user"
+        run.finished_at = _utcnow()
+        repo.put(repo_mod.RUNS, run)
+        objective.status = TaskStatus.FAILED
+        repo.put(repo_mod.OBJECTIVES, objective)
+        events.emit(
+            PROJECT_ID,
+            EventType.TASK_FAILED,
+            "Run cancelled by user.",
+            actor=AgentRole.STUDIO_DIRECTOR,
+        )
+        raise
+
     except Exception as exc:  # surfaced, never silently swallowed
+        run.status = TaskStatus.FAILED
+        run.error = str(exc)
+        run.finished_at = _utcnow()
+        repo.put(repo_mod.RUNS, run)
         objective.status = TaskStatus.FAILED
         repo.put(repo_mod.OBJECTIVES, objective)
         events.emit(
@@ -219,6 +323,8 @@ async def run_objective(objective_text: str) -> dict:
     finally:
         _reset_all_agents()
         _running = False
+        _current_task = None
+        _current_run_id = None
 
 
 def _completion_event_type(node_name: str) -> EventType:

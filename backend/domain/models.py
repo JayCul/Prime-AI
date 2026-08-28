@@ -346,6 +346,29 @@ class Objective(Base):
     finished_at: Optional[datetime] = None
 
 
+class AnalysisRun(Base):
+    """One end-to-end pass of the studio over the project.
+
+    Kept separate from Objective so the user gets a browsable history:
+    what was analysed, against which script, how it ended, and what the
+    Director concluded. A run that timed out or was cancelled is recorded
+    as such rather than quietly vanishing.
+    """
+
+    project_id: str
+    objective_text: str
+    source_label: str = "Project Aurora (demo)"
+    status: TaskStatus = TaskStatus.RUNNING
+    started_at: datetime = Field(default_factory=_now)
+    finished_at: Optional[datetime] = None
+    duration_ms: Optional[int] = None
+    readiness_percent: Optional[int] = None
+    summary: str = ""
+    blocking_issues: list[str] = Field(default_factory=list)
+    agents_run: list[str] = Field(default_factory=list)
+    error: str = ""
+
+
 class Project(Base):
     name: str
     codename: str = ""
