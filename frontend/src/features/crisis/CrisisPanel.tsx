@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { clearCrisis, getCrisisStatus, simulateCrisis, startRecovery } from "../../services/api";
+import { clearCrisis, getCrisisStatus, resetDemo, simulateCrisis, startRecovery } from "../../services/api";
 import type { CrisisStatus } from "../../services/api";
 
 /**
@@ -59,6 +59,21 @@ export default function CrisisPanel({
       await clearCrisis();
       setResult(null);
       await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onResetDemo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await resetDemo();
+      setResult(null);
+      await load();
+      onStarted(); // nudge the shell to refresh derived views
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -153,6 +168,17 @@ export default function CrisisPanel({
             </>
           )}
         </div>
+      </div>
+
+      <div className="panel">
+        <p className="panel-title">Demo reset</p>
+        <p style={{ margin: "0 0 14px", fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.6 }}>
+          Restores Project Aurora exactly as seeded and clears every schedule, budget, decision and
+          run a previous demo produced, so the next run behaves the same as the rehearsal.
+        </p>
+        <button className="btn" onClick={onResetDemo} disabled={busy || running}>
+          Reset demo to initial state
+        </button>
       </div>
 
       {active && (

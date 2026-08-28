@@ -144,3 +144,9 @@ export async function clearCrisis() {
   if (!res.ok) throw new Error(`clear failed: HTTP ${res.status}`);
   return res.json();
 }
+
+export async function resetDemo() {
+  const res = await fetch(`${BASE}/api/crisis/reset-demo`, { method: "POST" });
+  if (!res.ok) throw new Error(`reset failed: HTTP ${res.status}`);
+  return res.json();
+}
