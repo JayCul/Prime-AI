@@ -134,3 +134,36 @@ async def list_decisions(project_id: str) -> list[dict]:
 async def list_agents(project_id: str) -> list[dict]:
     rows = get_repo().list(repo_mod.AGENTS, AgentInfo, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
+
+
+@router.get("/{project_id}/schedule")
+async def get_schedule(project_id: str) -> dict:
+    """The current shooting schedule with its days resolved to readable
+    location and scene detail."""
+    repo = get_repo()
+    schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=project_id)
+    current = next((s for s in schedules if not s.superseded), None)
+    if current is None:
+        return {"exists": False, "days": [], "versions": len(schedules)}
+
+    locations = {l.id: l.name for l in repo.list(repo_mod.LOCATIONS, Location, project_id=project_id)}
+    cast = {c.id: c.actor_name for c in repo.list(repo_mod.CAST, CastMember, project_id=project_id)}
+
+    days = []
+    for day in current.days:
+        days.append(
+            {
+                **day.model_dump(mode="json"),
+                "location_name": locations.get(day.location_id or "", "Unassigned"),
+                "cast_names": [cast.get(cid, cid) for cid in day.cast_member_ids],
+            }
+        )
+
+    return {
+        "exists": True,
+        "version": current.version,
+        "versions": len(schedules),
+        "rationale": current.rationale,
+        "days": days,
+        "total_estimated_cost": round(sum(d.estimated_cost for d in current.days), 2),
+    }

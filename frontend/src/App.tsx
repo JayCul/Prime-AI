@@ -13,6 +13,7 @@ import ResearchPage from "./features/research/ResearchPage";
 import NewAnalysisPage from "./features/newanalysis/NewAnalysisPage";
 import HistoryPage from "./features/history/HistoryPage";
 import DecisionsPage from "./features/decisions/DecisionsPage";
+import SchedulePage from "./features/schedule/SchedulePage";
 import CrisisPanel from "./features/crisis/CrisisPanel";
 
 const NAV = [
@@ -20,6 +21,7 @@ const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/agents", label: "Agents" },
   { to: "/script", label: "Script" },
+  { to: "/schedule", label: "Schedule" },
   { to: "/budget", label: "Budget" },
   { to: "/research", label: "Research" },
   { to: "/continuity", label: "Continuity" },
@@ -34,6 +36,7 @@ const TITLES: Record<string, string> = {
   "/overview": "Studio Command Center",
   "/agents": "Agent Network",
   "/script": "Script Intelligence",
+  "/schedule": "Shooting Schedule",
   "/budget": "Budget",
   "/research": "Research",
   "/continuity": "Continuity",
@@ -212,6 +215,7 @@ export default function App() {
             <Route path="/overview" element={<OverviewPage overview={overview} events={events} />} />
             <Route path="/agents" element={<AgentsPage agents={agents} events={events} />} />
             <Route path="/script" element={<ScriptPage />} />
+            <Route path="/schedule" element={<SchedulePage />} />
             <Route path="/budget" element={<BudgetPage overview={overview} />} />
             <Route path="/research" element={<ResearchPage />} />
             <Route path="/continuity" element={<ContinuityPage />} />
