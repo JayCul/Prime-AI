@@ -1,0 +1,250 @@
+"""Executes an objective through the workflow graph.
+
+Translates ADK's raw event stream into Prime AI domain events, so the
+Activity timeline and the live panel show meaningful production language
+("Creative Agent analysing screenplay") rather than framework internals.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any, Optional
+
+from google.adk.runners import InMemoryRunner
+from google.genai import types
+
+from api.deps import get_repo
+from domain.enums import AgentRole, AgentStatus, EventType, TaskStatus
+from domain.models import AgentInfo, Objective
+from orchestration import events
+from orchestration.workflow import build_production_workflow
+from persistence import repository as repo_mod
+from tools.project_tools import PROJECT_ID
+
+APP_NAME = "prime_ai"
+USER_ID = "producer"
+
+# Maps workflow node names to the agent role and the human-readable
+# language the UI should show while that node runs.
+_NODE_META: dict[str, tuple[AgentRole, str]] = {
+    "director_planner": (AgentRole.STUDIO_DIRECTOR, "Interpreting objective and planning delegation"),
+    "creative": (AgentRole.CREATIVE, "Analysing screenplay"),
+    "production": (AgentRole.PRODUCTION, "Deriving production requirements"),
+    "specialists_done": (AgentRole.STUDIO_DIRECTOR, "Collecting specialist findings"),
+    "director_synthesis": (AgentRole.STUDIO_DIRECTOR, "Synthesising production readiness"),
+}
+
+# Where each LlmAgent node's structured result lands in session state
+# (its `output_key`). See the note in run_objective.
+_OUTPUT_KEYS: dict[str, str] = {
+    "director_planner": "director_plan",
+    "creative": "creative_brief",
+    "production": "production_requirements",
+    "director_synthesis": "readiness_assessment",
+}
+
+_running = False
+
+
+def is_running() -> bool:
+    return _running
+
+
+def _mark_node_complete(role: AgentRole, activity: str, node_name: str, output: Any) -> None:
+    repo = get_repo()
+    _set_agent_status(role, AgentStatus.ONLINE, activity)
+
+    agents = repo.list(repo_mod.AGENTS, AgentInfo, project_id=PROJECT_ID)
+    agent = next((a for a in agents if a.role == role), None)
+    if agent:
+        agent.tasks_completed += 1
+        repo.put(repo_mod.AGENTS, agent)
+
+    events.emit(
+        PROJECT_ID,
+        _completion_event_type(node_name),
+        _completion_message(node_name, output),
+        actor=role,
+        detail={"node": node_name},
+    )
+
+
+def _reset_all_agents() -> None:
+    """No agent may be left showing 'working' after a run ends, however it
+    ended. A stuck spinner is a lie about what the system is doing."""
+    repo = get_repo()
+    for agent in repo.list(repo_mod.AGENTS, AgentInfo, project_id=PROJECT_ID):
+        if agent.status == AgentStatus.WORKING:
+            agent.status = AgentStatus.ONLINE
+            repo.put(repo_mod.AGENTS, agent)
+
+
+def _node_name(event: Any) -> Optional[str]:
+    """ADK reports node paths like 'prime_ai_production@1/creative@1'."""
+    info = getattr(event, "node_info", None)
+    path = getattr(info, "path", None) if info else None
+    if not path:
+        return None
+    leaf = path.split("/")[-1]
+    return leaf.split("@")[0]
+
+
+def _set_agent_status(role: AgentRole, status: AgentStatus, last_action: str = "") -> None:
+    repo = get_repo()
+    agents = repo.list(repo_mod.AGENTS, AgentInfo, project_id=PROJECT_ID)
+    agent = next((a for a in agents if a.role == role), None)
+    if agent is None:
+        return
+    agent.status = status
+    if last_action:
+        agent.last_action = last_action
+    if status == AgentStatus.ONLINE and agent.current_task_id:
+        agent.current_task_id = None
+    repo.put(repo_mod.AGENTS, agent)
+
+
+async def run_objective(objective_text: str) -> dict:
+    """Runs one objective end to end. Returns the final assessment."""
+    global _running
+    if _running:
+        return {"error": "an objective is already running"}
+    _running = True
+
+    repo = get_repo()
+    objective = Objective(project_id=PROJECT_ID, text=objective_text, status=TaskStatus.RUNNING)
+    repo.put(repo_mod.OBJECTIVES, objective)
+
+    events.emit(
+        PROJECT_ID,
+        EventType.OBJECTIVE_RECEIVED,
+        f"Studio Director received objective: {objective_text}",
+        actor=AgentRole.STUDIO_DIRECTOR,
+    )
+
+    started = time.monotonic()
+    outputs: dict[str, Any] = {}
+    seen_started: set[str] = set()
+
+    try:
+        workflow = build_production_workflow()
+        runner = InMemoryRunner(node=workflow, app_name=APP_NAME)
+        session_id = f"obj_{objective.id}"
+        await runner.session_service.create_session(
+            app_name=APP_NAME, user_id=USER_ID, session_id=session_id
+        )
+
+        async for event in runner.run_async(
+            user_id=USER_ID,
+            session_id=session_id,
+            new_message=types.Content(role="user", parts=[types.Part(text=objective_text)]),
+        ):
+            name = _node_name(event)
+            if not name or name not in _NODE_META:
+                continue
+            role, activity = _NODE_META[name]
+
+            # ADK emits the completion event for a node; we synthesise the
+            # "started" moment the first time we see that node so the UI
+            # can show work in progress rather than only results.
+            if name not in seen_started:
+                seen_started.add(name)
+                _set_agent_status(role, AgentStatus.WORKING, activity)
+                events.emit(
+                    PROJECT_ID,
+                    EventType.TASK_STARTED,
+                    f"{role.value.replace('_', ' ').title()}: {activity}",
+                    actor=role,
+                    detail={"node": name},
+                )
+
+            output = getattr(event, "output", None)
+            if output is None:
+                continue
+
+            outputs[name] = output
+            _mark_node_complete(role, activity, name, output)
+
+        # LlmAgent-backed nodes deliver their structured result through
+        # `output_key` into session state, NOT as a node output event -
+        # only the JoinNode surfaced an event output. Without this, the
+        # specialists' briefs and the readiness assessment were silently
+        # lost (observed: tasks_completed stuck at 0 and no readiness
+        # figure), so read session state as the authoritative source and
+        # treat event outputs as a supplement.
+        session = await runner.session_service.get_session(
+            app_name=APP_NAME, user_id=USER_ID, session_id=session_id
+        )
+        state = dict(session.state) if session else {}
+
+        for node_name, key in _OUTPUT_KEYS.items():
+            value = state.get(key)
+            if value is None or node_name in outputs:
+                continue
+            outputs[node_name] = value
+            role, activity = _NODE_META[node_name]
+            _mark_node_complete(role, activity, node_name, value)
+
+        assessment = outputs.get("director_synthesis") or {}
+        plan = outputs.get("director_planner") or {}
+
+        objective.status = TaskStatus.COMPLETED
+        objective.plan_summary = str(plan.get("objective_restated", "")) if isinstance(plan, dict) else ""
+        repo.put(repo_mod.OBJECTIVES, objective)
+
+        duration_ms = int((time.monotonic() - started) * 1000)
+        events.emit(
+            PROJECT_ID,
+            EventType.OBJECTIVE_COMPLETED,
+            "Studio Director completed the objective.",
+            actor=AgentRole.STUDIO_DIRECTOR,
+            duration_ms=duration_ms,
+        )
+
+        return {"objective_id": objective.id, "plan": plan, "assessment": assessment, "duration_ms": duration_ms}
+
+    except Exception as exc:  # surfaced, never silently swallowed
+        objective.status = TaskStatus.FAILED
+        repo.put(repo_mod.OBJECTIVES, objective)
+        events.emit(
+            PROJECT_ID,
+            EventType.TASK_FAILED,
+            f"Objective failed: {exc}",
+            actor=AgentRole.STUDIO_DIRECTOR,
+            detail={"error": str(exc)},
+        )
+        raise
+    finally:
+        _reset_all_agents()
+        _running = False
+
+
+def _completion_event_type(node_name: str) -> EventType:
+    return {
+        "director_planner": EventType.PLAN_CREATED,
+        "creative": EventType.SCREENPLAY_ANALYZED,
+        "production": EventType.PRODUCTION_REQUIREMENTS_READY,
+    }.get(node_name, EventType.TASK_COMPLETED)
+
+
+def _completion_message(node_name: str, output: Any) -> str:
+    if not isinstance(output, dict):
+        return f"{node_name} completed."
+
+    if node_name == "director_planner":
+        tasks = output.get("tasks") or []
+        names = ", ".join(str(t.get("agent", "?")) for t in tasks if isinstance(t, dict))
+        return f"Plan created: {len(tasks)} tasks delegated ({names})." if tasks else "Plan created."
+
+    if node_name == "creative":
+        return output.get("summary") or "Screenplay analysis complete."
+
+    if node_name == "production":
+        return output.get("summary") or "Production requirements ready."
+
+    if node_name == "director_synthesis":
+        pct = output.get("readiness_percent")
+        summary = output.get("summary", "Assessment complete.")
+        return f"Readiness {pct}%. {summary}" if pct is not None else summary
+
+    return f"{node_name} completed."

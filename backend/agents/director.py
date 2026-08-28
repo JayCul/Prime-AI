@@ -1,0 +1,114 @@
+"""The Studio Director: orchestrator, not do-everything agent.
+
+Two distinct jobs, deliberately separated into two agents rather than
+one, because they need different inputs and run at different points in
+the graph:
+
+  - the PLANNER runs first, inspects real project state, and produces a
+    task plan naming which specialist does what
+  - the SYNTHESIZER runs last, after the JoinNode has aggregated every
+    specialist's output, and turns that into an executive summary plus a
+    readiness assessment
+
+Both run on Pro: planning and synthesis are the judgement-heavy steps,
+and there are only two of them per objective.
+"""
+
+from __future__ import annotations
+
+from google.adk import Agent
+from google.adk.tools import FunctionTool
+from pydantic import BaseModel, Field
+
+import config
+from tools import project_tools as pt
+
+
+class PlannedTask(BaseModel):
+    agent: str = Field(description="One of: creative, production, research, continuity, scheduling, finance.")
+    title: str = Field(description="Imperative task title, e.g. 'Analyse screenplay'.")
+    reason: str = Field(description="Why this task is needed for THIS objective.")
+
+
+class DirectorPlan(BaseModel):
+    objective_restated: str = Field(description="The objective in your own words.")
+    tasks: list[PlannedTask] = Field(default_factory=list)
+    notes: str = Field(default="", description="Anything the human should know before work starts.")
+
+
+class ReadinessAssessment(BaseModel):
+    summary: str = Field(description="Executive summary for a producer, in plain English.")
+    readiness_percent: int = Field(default=0, description="0-100 production readiness.")
+    blocking_issues: list[str] = Field(default_factory=list)
+    recommended_next_actions: list[str] = Field(default_factory=list)
+    requires_human_decision: bool = Field(default=False)
+
+
+def build_director_planner() -> Agent:
+    return Agent(
+        name="studio_director_planner",
+        description="Interprets a production objective and delegates work to specialist agents.",
+        model=config.DIRECTOR_MODEL,
+        instruction="""\
+You are the Studio Director of an AI film studio. You do NOT do the
+specialist work yourself. You interpret the objective, inspect the real
+state of the production, and decide which specialists need to act.
+
+Steps:
+1. Call get_project and list_constraints to ground yourself in what this
+   production actually is and what is already known to be constrained.
+2. Restate the objective in your own words.
+3. Produce a task plan. Only include tasks that genuinely serve THIS
+   objective. Each task names one specialist and says why it is needed.
+   Do not pad the plan to look thorough.
+
+Available specialists and what they are for:
+  creative    - screenplay analysis: characters, themes, props, dependencies
+  production  - locations, crew, equipment, complexity, production risks
+  research    - external web research with citations (locations, permits, weather)
+  continuity  - contradictions against established facts
+  scheduling  - shooting schedule construction and re-planning
+  finance     - cost estimation and budget impact
+
+Be concise. A producer is reading this.
+""",
+        tools=[FunctionTool(pt.get_project), FunctionTool(pt.list_constraints)],
+        output_schema=DirectorPlan,
+        output_key="director_plan",
+    )
+
+
+def build_director_synthesizer() -> Agent:
+    return Agent(
+        name="studio_director_synthesis",
+        description="Synthesises specialist outputs into a readiness assessment.",
+        model=config.DIRECTOR_MODEL,
+        instruction="""\
+You are the Studio Director. Your specialists have reported back and
+their findings are in the conversation state.
+
+Produce an executive assessment:
+
+1. Call get_project, list_constraints and get_budget to check the
+   specialists' conclusions against the real current state. If a
+   specialist claimed something the state does not support, say so
+   rather than passing it along.
+2. Write a plain-English summary a non-technical producer can act on.
+   No jargon, no restating raw tool output.
+3. Give a production readiness percentage. Justify it with what is
+   actually outstanding, and do not round it to a flattering number.
+4. List genuinely blocking issues, most severe first.
+5. Say whether a human decision is required, and if so, on what.
+
+Be honest about uncertainty. If the picture is incomplete, say what is
+missing and what you would check next.
+""",
+        tools=[
+            FunctionTool(pt.get_project),
+            FunctionTool(pt.list_constraints),
+            FunctionTool(pt.get_budget),
+            FunctionTool(pt.search_project_memory),
+        ],
+        output_schema=ReadinessAssessment,
+        output_key="readiness_assessment",
+    )
