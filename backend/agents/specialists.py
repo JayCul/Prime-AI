@@ -319,6 +319,15 @@ Concretely:
    water, stunts, permits. Then identify savings that would not damage
    the film.
 
+If the locations and cast carry no rates (day_rate of 0, which is the
+case for a screenplay someone just uploaded), you do NOT have the data to
+cost this film properly. In that case:
+  - say so plainly and first
+  - you may still give a rough order-of-magnitude figure based on scene
+    count, complexity and shooting days, but label it clearly as an
+    assumption-based estimate and state the assumptions you used
+  - do not present invented day rates as if they came from the project
+
 Never present an estimate as a quote. Say what it depends on. If the
 projection exceeds the approved budget, state that plainly and first.
 

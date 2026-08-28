@@ -202,3 +202,82 @@ def test_empty_breakdown_does_not_block_a_retry(repo):
 
     project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
     assert project.screenplay_ingested is False
+
+
+def test_ingest_creates_locations_so_scheduling_has_something_to_group_by(repo):
+    """Regression: ingest produced scenes and characters but NO locations,
+    so the Scheduling agent correctly refused to build a schedule and an
+    uploaded script was useless past the analysis stage."""
+    from domain.models import Location
+
+    _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40)
+
+    persist_breakdown(
+        {
+            "title": "The Lighthouse Signal",
+            "locations": [
+                {"name": "Radio Station", "is_interior": True},
+                {"name": "Lighthouse", "is_interior": False},
+            ],
+            "scenes": [
+                {"number": 1, "heading": "INT. RADIO STATION - NIGHT",
+                 "location_name": "Radio Station", "character_names": []},
+                {"number": 2, "heading": "EXT. LIGHTHOUSE - DAWN",
+                 "location_name": "Lighthouse", "character_names": []},
+            ],
+            "characters": [],
+        }
+    )
+
+    locations = repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID)
+    assert len(locations) == 2
+
+    scenes = repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)
+    # Every scene must be linked to a real location row.
+    assert all(s.location_id for s in scenes)
+    by_id = {l.id: l.name for l in locations}
+    assert by_id[next(s for s in scenes if s.number == 2).location_id] == "Lighthouse"
+
+
+def test_locations_are_derived_from_headings_when_the_agent_omits_them(repo):
+    """The agent may return no locations. Scheduling must not be blocked
+    by that, since sluglines already name the place."""
+    from domain.models import Location
+
+    _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40)
+
+    persist_breakdown(
+        {
+            "title": "Fallback Test",
+            "locations": [],  # agent gave none
+            "scenes": [
+                {"number": 1, "heading": "INT. RADIO STATION - NIGHT", "character_names": []},
+                {"number": 2, "heading": "EXT. LIGHTHOUSE - LAMP ROOM - DAY", "character_names": []},
+                {"number": 3, "heading": "EXT. LIGHTHOUSE - NIGHT", "character_names": []},
+            ],
+            "characters": [],
+        }
+    )
+
+    names = sorted(l.name for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID))
+    # Lighthouse sub-areas collapse to one location the unit travels to.
+    assert names == ["Lighthouse", "Radio Station"]
+    assert all(s.location_id for s in repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID))
+
+
+def test_uploaded_locations_carry_no_invented_rates(repo):
+    """An uploaded script has no rate card. Day rates must stay at zero
+    rather than being fabricated, so Finance reports honestly."""
+    from domain.models import Location
+
+    _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40)
+    persist_breakdown(
+        {
+            "title": "Rates Test",
+            "locations": [{"name": "Warehouse"}],
+            "scenes": [{"number": 1, "heading": "INT. WAREHOUSE - DAY",
+                        "location_name": "Warehouse", "character_names": []}],
+            "characters": [],
+        }
+    )
+    assert all(l.day_rate == 0.0 for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID))
