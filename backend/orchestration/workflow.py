@@ -5,7 +5,7 @@ Shape:
     START -> director_planner
                   |
                   v
-            script_ingest          (no-op unless a new script was uploaded)
+            script_ingest          (fast no-op unless a script was uploaded)
                   |
       +-----------+-----------+
       v           v           v
@@ -15,13 +15,13 @@ Shape:
                   v
            analysis_done  (JoinNode)
                   v
-             scheduling            (needs scenes + constraints)
+             scheduling            (needs scenes + locations)
                   v
               finance              (needs the schedule to cost it)
                   v
           director_synthesis
 
-Two things here are load-bearing rather than stylistic:
+Three things here are load-bearing rather than stylistic.
 
 1. The JoinNode. The Phase 1 spike proved that wiring several nodes
    straight into one successor makes that successor run once PER INBOUND
@@ -30,8 +30,15 @@ Two things here are load-bearing rather than stylistic:
 
 2. Scheduling and Finance are SEQUENTIAL, not part of the parallel fan.
    Finance costs the schedule, so it cannot run alongside the agent that
-   produces it. Ordering here is a real data dependency, not a
-   preference.
+   produces it. A real data dependency, not a preference.
+
+3. PER-NODE TIMEOUTS. Measured on a real run: the Production agent hung
+   and burned 364 of the 420 second run budget on its own, so Scheduling
+   and Finance never executed at all. A whole-run ceiling alone is not
+   enough - it detects the hang far too late and loses every downstream
+   stage. Bounding each node means one stuck agent fails its own node and
+   the graph continues, which is the difference between a degraded result
+   and no result.
 """
 
 from __future__ import annotations
@@ -48,22 +55,33 @@ from agents.specialists import (
     build_scheduling_agent,
 )
 
+# Budgets per node, in seconds. Chosen from observed timings: a healthy
+# specialist turn lands well under 90s, so these bound pathological runs
+# without cutting off normal ones. They must sum to comfortably less than
+# config.RUN_TIMEOUT_SECONDS along the critical path.
+PLANNER_TIMEOUT = 90.0
+INGEST_TIMEOUT = 150.0  # a feature screenplay is the largest single input
+SPECIALIST_TIMEOUT = 120.0
+SCHEDULING_TIMEOUT = 120.0
+FINANCE_TIMEOUT = 120.0
+SYNTHESIS_TIMEOUT = 120.0
+
 
 def build_production_workflow() -> Workflow:
     """Builds a fresh graph. Not cached: agents hold model clients and the
     graph is cheap to construct, so a new one per objective avoids any
     cross-run state bleed."""
-    planner = node(build_director_planner(), name="director_planner")
-    ingest = node(build_script_ingest_agent(), name="script_ingest")
-    creative = node(build_creative_agent(), name="creative")
-    production = node(build_production_agent(), name="production")
+    planner = node(build_director_planner(), name="director_planner", timeout=PLANNER_TIMEOUT)
+    ingest = node(build_script_ingest_agent(), name="script_ingest", timeout=INGEST_TIMEOUT)
+    creative = node(build_creative_agent(), name="creative", timeout=SPECIALIST_TIMEOUT)
+    production = node(build_production_agent(), name="production", timeout=SPECIALIST_TIMEOUT)
     # Research reaches the live web, so it is the slowest specialist.
     # Running it alongside the others keeps it off the critical path.
-    research = node(build_research_agent(), name="research")
+    research = node(build_research_agent(), name="research", timeout=SPECIALIST_TIMEOUT)
     analysis_done = JoinNode(name="analysis_done")
-    scheduling = node(build_scheduling_agent(), name="scheduling")
-    finance = node(build_finance_agent(), name="finance")
-    synthesis = node(build_director_synthesizer(), name="director_synthesis")
+    scheduling = node(build_scheduling_agent(), name="scheduling", timeout=SCHEDULING_TIMEOUT)
+    finance = node(build_finance_agent(), name="finance", timeout=FINANCE_TIMEOUT)
+    synthesis = node(build_director_synthesizer(), name="director_synthesis", timeout=SYNTHESIS_TIMEOUT)
 
     return Workflow(
         name="prime_ai_production",

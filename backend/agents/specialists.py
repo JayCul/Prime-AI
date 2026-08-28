@@ -76,6 +76,18 @@ class ProductionRequirements(BaseModel):
 
 # --- shared instruction preamble ------------------------------------------
 
+_SPARSE_DATA = """
+Working with sparse data: some projects have only a screenplay, with no
+cast, constraints or rate card yet. If a tool returns an empty list, that
+is a real and final answer - record what is missing and move on. Do not
+call the same tool repeatedly hoping for different data, and do not
+substitute assumptions for it.
+
+Tool budget: make at most TWELVE tool calls in total. If you approach
+that, stop and report what you have. A partial answer delivered is worth
+more than a complete one that never arrives.
+""".strip()
+
 _HONESTY = """
 Ground every claim in tool output. You have tools that return the real
 project state; use them rather than assuming or inventing. If the data
@@ -123,6 +135,8 @@ creative brief. Concretely:
    and do not call save_memory more than six times.
 
 {_HONESTY}
+
+{_SPARSE_DATA}
 """,
         tools=_tools(
             pt.get_screenplay_text,
@@ -175,6 +189,8 @@ Absolute rules on sourcing:
   correct and useful answer.
 
 {_HONESTY}
+
+{_SPARSE_DATA}
 """,
         tools=_tools(
             pt.list_locations,
@@ -214,6 +230,8 @@ requirements. Concretely:
    update_scene_analysis.
 
 {_HONESTY}
+
+{_SPARSE_DATA}
 """,
         tools=_tools(
             pt.list_scenes,
@@ -282,6 +300,8 @@ If there are no scenes or no locations, say so plainly and do not invent
 a schedule.
 
 {_HONESTY}
+
+{_SPARSE_DATA}
 """,
         tools=_tools(
             pt.list_scenes,
@@ -332,6 +352,8 @@ Never present an estimate as a quote. Say what it depends on. If the
 projection exceeds the approved budget, state that plainly and first.
 
 {_HONESTY}
+
+{_SPARSE_DATA}
 """,
         tools=_tools(
             pt.get_budget,
