@@ -9,12 +9,14 @@ import ScriptPage from "./features/script/ScriptPage";
 import ActivityPage from "./features/activity/ActivityPage";
 import ContinuityPage from "./features/continuity/ContinuityPage";
 import BudgetPage from "./features/budget/BudgetPage";
+import ResearchPage from "./features/research/ResearchPage";
 
 const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/agents", label: "Agents" },
   { to: "/script", label: "Script" },
   { to: "/budget", label: "Budget" },
+  { to: "/research", label: "Research" },
   { to: "/continuity", label: "Continuity" },
   { to: "/activity", label: "Activity" },
 ];
@@ -24,6 +26,7 @@ const TITLES: Record<string, string> = {
   "/agents": "Agent Network",
   "/script": "Script Intelligence",
   "/budget": "Budget",
+  "/research": "Research",
   "/continuity": "Continuity",
   "/activity": "Activity",
 };
@@ -142,6 +145,7 @@ export default function App() {
             <Route path="/agents" element={<AgentsPage agents={agents} events={events} />} />
             <Route path="/script" element={<ScriptPage />} />
             <Route path="/budget" element={<BudgetPage overview={overview} />} />
+            <Route path="/research" element={<ResearchPage />} />
             <Route path="/continuity" element={<ContinuityPage />} />
             <Route path="/activity" element={<ActivityPage events={events} />} />
           </Routes>

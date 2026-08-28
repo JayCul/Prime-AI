@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 import config
 from tools import project_tools as pt
+from tools import research_tools as rt
 
 
 # --- structured outputs ---------------------------------------------------
@@ -41,6 +42,20 @@ class CreativeBrief(BaseModel):
     ambiguities: list[str] = Field(
         default_factory=list,
         description="Screenplay elements genuinely unclear enough to need a human decision.",
+    )
+    summary: str = Field(default="", description="Two sentences for the Studio Director.")
+
+
+class ResearchReport(BaseModel):
+    """What the Research Agent must return. `sources_found` is a count of
+    real citations, so a report claiming findings with zero sources is
+    self-evidently wrong."""
+
+    topics_researched: list[str] = Field(default_factory=list)
+    findings: list[str] = Field(default_factory=list, description="One line per conclusion, each backed by a saved finding.")
+    sources_found: int = Field(default=0)
+    unavailable: bool = Field(
+        default=False, description="True if research could not run at all (e.g. not configured)."
     )
     summary: str = Field(default="", description="Two sentences for the Studio Director.")
 
@@ -111,6 +126,56 @@ creative brief. Concretely:
         ),
         output_schema=CreativeBrief,
         output_key="creative_brief",
+    )
+
+
+def build_research_agent() -> Agent:
+    return Agent(
+        name="research_agent",
+        description="Researches the outside world (locations, permits, weather, logistics) with real citations.",
+        model=config.SPECIALIST_MODEL,
+        instruction=f"""\
+You are the Research Agent on a film production team. You are the only
+agent that can see outside the studio's own database, so your job is to
+bring back facts the production cannot know internally, each with a
+source someone can click.
+
+Concretely:
+
+1. Call list_locations and list_constraints to see what this production
+   actually needs to know about.
+2. Pick the two or three questions that genuinely matter for getting THIS
+   film shot. Good examples: filming permit requirements for a working
+   waterfront, September weather patterns for night exteriors, transport
+   access for a location. Do not research trivia.
+3. Call research_topic for each. It returns excerpts and real source URLs.
+4. Reason over the excerpts and save each conclusion with
+   save_research_finding, passing back the exact URLs and titles that
+   research_topic returned.
+
+Absolute rules on sourcing:
+
+- Never state an external fact you did not get from research_topic. You
+  have no reliable internal knowledge of current permits, weather or
+  regulations, and a confident wrong answer here costs a shoot day.
+- Never invent, guess, or reconstruct a URL. Only pass through URLs
+  research_topic gave you.
+- If research_topic returns an error, set unavailable=true, say plainly
+  in your summary that external research could not run, and do NOT
+  substitute your own recollection. Reporting "I could not check" is a
+  correct and useful answer.
+
+{_HONESTY}
+""",
+        tools=_tools(
+            pt.list_locations,
+            pt.list_constraints,
+            pt.get_project,
+            rt.research_topic,
+            rt.save_research_finding,
+        ),
+        output_schema=ResearchReport,
+        output_key="research_report",
     )
 
 

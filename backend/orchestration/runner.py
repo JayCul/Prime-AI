@@ -31,6 +31,7 @@ _NODE_META: dict[str, tuple[AgentRole, str]] = {
     "director_planner": (AgentRole.STUDIO_DIRECTOR, "Interpreting objective and planning delegation"),
     "creative": (AgentRole.CREATIVE, "Analysing screenplay"),
     "production": (AgentRole.PRODUCTION, "Deriving production requirements"),
+    "research": (AgentRole.RESEARCH, "Researching locations, permits and conditions"),
     "specialists_done": (AgentRole.STUDIO_DIRECTOR, "Collecting specialist findings"),
     "director_synthesis": (AgentRole.STUDIO_DIRECTOR, "Synthesising production readiness"),
 }
@@ -41,6 +42,7 @@ _OUTPUT_KEYS: dict[str, str] = {
     "director_planner": "director_plan",
     "creative": "creative_brief",
     "production": "production_requirements",
+    "research": "research_report",
     "director_synthesis": "readiness_assessment",
 }
 
@@ -224,6 +226,7 @@ def _completion_event_type(node_name: str) -> EventType:
         "director_planner": EventType.PLAN_CREATED,
         "creative": EventType.SCREENPLAY_ANALYZED,
         "production": EventType.PRODUCTION_REQUIREMENTS_READY,
+        "research": EventType.RESEARCH_COMPLETED,
     }.get(node_name, EventType.TASK_COMPLETED)
 
 
@@ -241,6 +244,12 @@ def _completion_message(node_name: str, output: Any) -> str:
 
     if node_name == "production":
         return output.get("summary") or "Production requirements ready."
+
+    if node_name == "research":
+        if output.get("unavailable"):
+            return "External research unavailable; no sources gathered."
+        n = output.get("sources_found", 0)
+        return f"{output.get('summary') or 'Research complete.'} ({n} sources)"
 
     if node_name == "director_synthesis":
         pct = output.get("readiness_percent")
