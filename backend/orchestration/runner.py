@@ -44,9 +44,12 @@ def _utcnow() -> datetime:
 _NODE_META: dict[str, tuple[AgentRole, str]] = {
     "director_planner": (AgentRole.STUDIO_DIRECTOR, "Interpreting objective and planning delegation"),
     "creative": (AgentRole.CREATIVE, "Analysing screenplay"),
+    "script_ingest": (AgentRole.CREATIVE, "Breaking down the uploaded screenplay"),
     "production": (AgentRole.PRODUCTION, "Deriving production requirements"),
     "research": (AgentRole.RESEARCH, "Researching locations, permits and conditions"),
-    "specialists_done": (AgentRole.STUDIO_DIRECTOR, "Collecting specialist findings"),
+    "scheduling": (AgentRole.SCHEDULING, "Building the shooting schedule"),
+    "finance": (AgentRole.FINANCE, "Costing the production"),
+    "analysis_done": (AgentRole.STUDIO_DIRECTOR, "Collecting specialist findings"),
     "director_synthesis": (AgentRole.STUDIO_DIRECTOR, "Synthesising production readiness"),
 }
 
@@ -55,8 +58,11 @@ _NODE_META: dict[str, tuple[AgentRole, str]] = {
 _OUTPUT_KEYS: dict[str, str] = {
     "director_planner": "director_plan",
     "creative": "creative_brief",
+    "script_ingest": "script_breakdown",
     "production": "production_requirements",
     "research": "research_report",
+    "scheduling": "schedule_plan",
+    "finance": "finance_report",
     "director_synthesis": "readiness_assessment",
 }
 
@@ -124,6 +130,34 @@ def _mark_node_complete(role: AgentRole, activity: str, node_name: str, output: 
         actor=role,
         detail={"node": node_name},
     )
+
+
+def _persist_ingest(output: Any) -> None:
+    """Writes an ingested screenplay into project state.
+
+    Guarded: ingestion only applies to an uploaded script that has not
+    been broken down yet. Running it against the bundled demo would
+    replace hand-authored Aurora scenes (and the planted problems the
+    crisis demo depends on) with a model's re-derivation of them.
+    """
+    from agents.ingest import persist_breakdown
+    from domain.models import Project
+
+    if not isinstance(output, dict):
+        return
+
+    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    if project is None or project.is_demo or project.screenplay_ingested:
+        return
+
+    result = persist_breakdown(output)
+    if not result.get("persisted"):
+        events.emit(
+            PROJECT_ID,
+            EventType.TASK_FAILED,
+            f"Could not break down the screenplay: {result.get('error')}",
+            actor=AgentRole.CREATIVE,
+        )
 
 
 def _reset_all_agents() -> None:
@@ -226,6 +260,8 @@ async def run_objective(objective_text: str, source_label: str = "Project Aurora
                     continue
 
                 outputs[name] = output
+                if name == "script_ingest":
+                    _persist_ingest(output)
                 _mark_node_complete(role, activity, name, output)
 
         # The hard ceiling. A hung agent must not be able to wedge the
@@ -258,6 +294,8 @@ async def run_objective(objective_text: str, source_label: str = "Project Aurora
             if value is None or node_name in outputs:
                 continue
             outputs[node_name] = value
+            if node_name == "script_ingest":
+                _persist_ingest(value)
             role, activity = _NODE_META[node_name]
             _mark_node_complete(role, activity, node_name, value)
 
@@ -333,6 +371,9 @@ def _completion_event_type(node_name: str) -> EventType:
         "creative": EventType.SCREENPLAY_ANALYZED,
         "production": EventType.PRODUCTION_REQUIREMENTS_READY,
         "research": EventType.RESEARCH_COMPLETED,
+        "scheduling": EventType.SCHEDULE_GENERATED,
+        "finance": EventType.BUDGET_UPDATED,
+        "script_ingest": EventType.SCREENPLAY_ANALYZED,
     }.get(node_name, EventType.TASK_COMPLETED)
 
 
@@ -350,6 +391,19 @@ def _completion_message(node_name: str, output: Any) -> str:
 
     if node_name == "production":
         return output.get("summary") or "Production requirements ready."
+
+    if node_name == "scheduling":
+        days = output.get("shooting_days")
+        base = output.get("summary") or "Schedule built."
+        return f"{base} ({days} shooting days)" if days else base
+
+    if node_name == "finance":
+        total = output.get("projected_total")
+        base = output.get("summary") or "Budget estimated."
+        return f"{base} (${total:,.0f} projected, estimate)" if total else base
+
+    if node_name == "script_ingest":
+        return output.get("summary") or "Screenplay broken down."
 
     if node_name == "research":
         if output.get("unavailable"):

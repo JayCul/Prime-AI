@@ -379,3 +379,23 @@ class Project(Base):
     total_budget: float = 0.0
     target_shoot_days: int = 0
     principal_photography_start: Optional[date] = None
+
+    # --- provenance ---------------------------------------------------
+    # Which film's data is actually loaded. Without this, uploading a
+    # screenplay left Aurora's cast, budget, locations and constraints in
+    # place, so specialists analysed a real script against a different
+    # film's production data. The Studio Director caught the mismatch on
+    # its own and flagged it as the top blocking issue, which is the right
+    # failure mode but the wrong situation to be in.
+    is_demo: bool = True
+    screenplay_source_name: str = ""
+    # True once an uploaded screenplay has been broken down into scenes
+    # and characters, so ingestion runs once rather than on every run.
+    screenplay_ingested: bool = False
+
+    @property
+    def has_production_data(self) -> bool:
+        """Whether cast, budget and location data exist for this film.
+        An uploaded screenplay has none until the user supplies it, and
+        the UI and agents must say so rather than borrowing the demo's."""
+        return self.is_demo

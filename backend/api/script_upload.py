@@ -83,13 +83,49 @@ async def upload_script(file: UploadFile = File(...)) -> dict:
     if project is None:
         raise HTTPException(404, "project not found")
 
+    # Clear everything that describes the DEMO film. Leaving Aurora's
+    # scenes, cast, budget, locations and constraints in place next to
+    # someone else's screenplay is how the specialists ended up analysing
+    # a real script against the wrong film's production data.
+    for collection in (
+        repo_mod.SCENES,
+        repo_mod.CHARACTERS,
+        repo_mod.LOCATIONS,
+        repo_mod.CAST,
+        repo_mod.CREW,
+        repo_mod.CONSTRAINTS,
+        repo_mod.RISKS,
+        repo_mod.CONTINUITY,
+        repo_mod.BUDGETS,
+        repo_mod.SCHEDULES,
+        repo_mod.RESEARCH,
+        repo_mod.MEMORY,
+        repo_mod.REQUIREMENTS,
+    ):
+        repo.clear_collection(collection, PROJECT_ID)
+
     project.screenplay_text = text
+    project.screenplay_source_name = name
+    project.screenplay_ingested = False
+    project.is_demo = False
+    # Placeholders until the Script Ingest agent derives the real values
+    # from the screenplay itself. Deliberately not left as "Aurora".
+    project.name = name.rsplit(".", 1)[0]
+    project.codename = project.name.upper()
+    project.genre = ""
+    project.logline = ""
+    project.synopsis = ""
+    # Production figures belong to the demo, not to an arbitrary upload.
+    project.total_budget = 0.0
+    project.target_shoot_days = 0
+    project.principal_photography_start = None
     repo.put(repo_mod.PROJECTS, project)
 
     events.emit(
         PROJECT_ID,
         EventType.PROJECT_CREATED,
-        f"Screenplay uploaded: {name} ({len(text):,} characters).",
+        f"Screenplay uploaded: {name} ({len(text):,} characters). "
+        "Demo production data cleared; the script will be broken down on the next analysis.",
         actor=AgentRole.STUDIO_DIRECTOR,
         detail={"filename": name, "characters": len(text)},
     )
@@ -99,6 +135,7 @@ async def upload_script(file: UploadFile = File(...)) -> dict:
         "filename": name,
         "characters": len(text),
         "preview": text[:400],
+        "demo_data_cleared": True,
     }
 
 
@@ -115,10 +152,20 @@ async def script_status() -> dict:
 
 @router.delete("/")
 async def clear_script() -> dict:
-    """Reverts to the seeded demo screenplay."""
+    """Reverts to the bundled demo film.
+
+    A full reseed, not just clearing the text: the upload wiped Aurora's
+    scenes, cast, budget and constraints, so they have to come back or
+    the app would be left with no film at all.
+    """
+    from persistence.seed_aurora import seed
+
     repo = get_repo()
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
-    if project:
-        project.screenplay_text = ""
-        repo.put(repo_mod.PROJECTS, project)
-    return {"cleared": True}
+    seed(repo, force=True)
+    events.emit(
+        PROJECT_ID,
+        EventType.PROJECT_CREATED,
+        "Reverted to the bundled Project Aurora demo.",
+        actor=AgentRole.STUDIO_DIRECTOR,
+    )
+    return {"cleared": True, "restored": "Project Aurora"}

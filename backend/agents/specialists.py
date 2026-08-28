@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 import config
 from tools import project_tools as pt
 from tools import research_tools as rt
+from tools import schedule_tools as st
 
 
 # --- structured outputs ---------------------------------------------------
@@ -226,4 +227,112 @@ requirements. Concretely:
         ),
         output_schema=ProductionRequirements,
         output_key="production_requirements",
+    )
+
+
+class SchedulePlan(BaseModel):
+    """What the Scheduling Agent must return."""
+
+    shooting_days: int = Field(default=0)
+    company_moves: int = Field(default=0, description="Number of location changes across the schedule.")
+    conflicts_found: list[str] = Field(default_factory=list)
+    rationale: str = Field(default="", description="Why this ordering.")
+    summary: str = Field(default="", description="Two sentences for the Studio Director.")
+
+
+class FinanceReport(BaseModel):
+    """What the Finance Agent must return. Figures here are ESTIMATES and
+    must never be presented as quotes."""
+
+    projected_total: float = Field(default=0.0)
+    contingency: float = Field(default=0.0)
+    over_budget: bool = Field(default=False)
+    top_cost_drivers: list[str] = Field(default_factory=list)
+    savings_opportunities: list[str] = Field(default_factory=list)
+    summary: str = Field(default="", description="Two sentences for the Studio Director.")
+
+
+def build_scheduling_agent() -> Agent:
+    return Agent(
+        name="scheduling_agent",
+        description="Builds and validates the shooting schedule against real constraints.",
+        model=config.SPECIALIST_MODEL,
+        instruction=f"""\
+You are the First Assistant Director. You build the shooting schedule.
+
+Concretely:
+
+1. Call list_scenes, list_locations, list_cast and list_constraints.
+2. Group scenes by LOCATION, because company moves are the most expensive
+   thing a schedule can waste. Shoot everything at one location before
+   moving on.
+3. Respect the data: a location with an availability window cannot be
+   scheduled outside it, and an actor cannot be scheduled on a date they
+   are unavailable. Check the constraints before you commit to an order,
+   not after.
+4. Keep night work grouped so the unit is not flipping between day and
+   night calls.
+5. Call build_schedule with one line per day. Costs are calculated for
+   you from real day rates, so do not estimate them yourself.
+6. Then call check_schedule_conflicts and report honestly what it finds.
+   If it reports conflicts you could not avoid, say which and why, rather
+   than pretending the schedule is clean.
+
+If there are no scenes or no locations, say so plainly and do not invent
+a schedule.
+
+{_HONESTY}
+""",
+        tools=_tools(
+            pt.list_scenes,
+            pt.list_locations,
+            pt.list_cast,
+            pt.list_constraints,
+            st.get_schedule,
+            st.build_schedule,
+            st.check_schedule_conflicts,
+        ),
+        output_schema=SchedulePlan,
+        output_key="schedule_plan",
+    )
+
+
+def build_finance_agent() -> Agent:
+    return Agent(
+        name="finance_agent",
+        description="Estimates production cost and flags budget risk.",
+        model=config.SPECIALIST_MODEL,
+        instruction=f"""\
+You are the Line Producer. You cost the production.
+
+Concretely:
+
+1. Call get_budget for the current position, get_schedule for the shape
+   of the shoot, and list_scenes and list_locations for what drives cost.
+2. Build a realistic estimate covering cast, crew, locations, equipment,
+   VFX, transport and permits. Base it on the real day rates and the real
+   number of shooting days, not on round numbers.
+3. Call build_budget with your line items. The totals are computed from
+   your figures, so give honest per-item amounts and do not try to make
+   them add up to a target.
+4. Identify the genuine cost drivers for THIS film: night work, effects,
+   water, stunts, permits. Then identify savings that would not damage
+   the film.
+
+Never present an estimate as a quote. Say what it depends on. If the
+projection exceeds the approved budget, state that plainly and first.
+
+{_HONESTY}
+""",
+        tools=_tools(
+            pt.get_budget,
+            pt.list_scenes,
+            pt.list_locations,
+            pt.list_cast,
+            st.get_schedule,
+            st.build_budget,
+            pt.create_risk,
+        ),
+        output_schema=FinanceReport,
+        output_key="finance_report",
     )
