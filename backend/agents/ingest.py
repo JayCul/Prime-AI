@@ -15,6 +15,7 @@ through a screenplay.
 from __future__ import annotations
 
 from google.adk import Agent
+from google.adk.tools import FunctionTool
 from pydantic import BaseModel, Field
 
 import config
@@ -23,6 +24,7 @@ from domain.enums import AgentRole, EventType, InteriorExterior, TimeOfDay
 from domain.models import Character, Project, Scene
 from orchestration import events
 from persistence import repository as repo_mod
+from tools import project_tools as pt
 from tools.project_tools import PROJECT_ID
 
 
@@ -61,12 +63,20 @@ def build_script_ingest_agent() -> Agent:
         name="script_ingest_agent",
         description="Breaks an uploaded screenplay into structured scenes and characters.",
         model=config.SPECIALIST_MODEL,
+        tools=[FunctionTool(pt.get_screenplay_text)],
         instruction="""\
-You are the Script Supervisor. You have been handed a screenplay and must
-break it down into structured production data.
+You are the Script Supervisor. Your job is to break an uploaded
+screenplay down into structured production data.
 
-The screenplay text is in the message you receive. Work only from that
-text.
+FIRST, call get_screenplay_text. That tool returns the uploaded
+screenplay; the message you receive is the production objective, NOT the
+script, so you cannot do this job without calling it.
+
+If get_screenplay_text reports has_screenplay=false, then no script was
+uploaded. Return empty scenes and characters and say so in your summary.
+Do not invent a screenplay.
+
+Otherwise work only from the text that tool returned.
 
 For every scene:
 - number them in order from 1
@@ -162,12 +172,21 @@ def persist_breakdown(breakdown: dict) -> dict:
             ),
         )
 
-    if parsed.title:
-        project.name = parsed.title
-        project.codename = parsed.title.upper()
-    project.genre = parsed.genre or project.genre
-    project.logline = parsed.logline or project.logline
-    project.screenplay_ingested = True
+    # Guard against a model returning the literal string "null" or an
+    # empty value: observed once, and it renamed the project to 'null'.
+    def _clean(value: str) -> str:
+        v = (value or "").strip()
+        return "" if v.lower() in ("null", "none", "n/a", "unknown") else v
+
+    title = _clean(parsed.title)
+    if title:
+        project.name = title
+        project.codename = title.upper()
+    project.genre = _clean(parsed.genre) or project.genre
+    project.logline = _clean(parsed.logline) or project.logline
+    # Only mark ingested if something real landed. Marking it on an
+    # empty breakdown would permanently block a retry.
+    project.screenplay_ingested = bool(parsed.scenes)
     repo.put(repo_mod.PROJECTS, project)
 
     events.emit(

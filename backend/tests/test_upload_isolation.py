@@ -155,3 +155,50 @@ def test_reverting_to_demo_restores_aurora_completely(repo):
     # The planted problems the crisis demo needs must be back.
     assert repo.count(repo_mod.CONTINUITY, PROJECT_ID) == 1
     assert repo.count(repo_mod.CONSTRAINTS, PROJECT_ID) == 3
+
+
+def test_ingest_agent_can_actually_read_the_screenplay():
+    """Regression: the ingest agent was built with an output_schema but NO
+    TOOLS, so it had no way to reach the uploaded script. Its instruction
+    claimed the text was 'in the message you receive', but the message is
+    the production objective. It returned 0 scenes and a literal 'null'
+    title, and every downstream agent then correctly reported it had
+    nothing to work with."""
+    from agents.ingest import build_script_ingest_agent
+
+    agent = build_script_ingest_agent()
+    tool_names = [t.name for t in agent.tools]
+    assert "get_screenplay_text" in tool_names, (
+        "ingest agent cannot reach the screenplay without this tool"
+    )
+
+
+def test_null_title_does_not_rename_the_project(repo):
+    """Regression: a model returning the string 'null' renamed the project
+    to 'null'."""
+    _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40, name="my-film.txt")
+
+    persist_breakdown(
+        {
+            "title": "null",
+            "genre": "none",
+            "logline": "",
+            "scenes": [{"number": 1, "heading": "INT. ROOM - DAY", "character_names": []}],
+            "characters": [],
+        }
+    )
+
+    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    assert project.name == "my-film"
+    assert project.genre != "none"
+
+
+def test_empty_breakdown_does_not_block_a_retry(repo):
+    """If ingestion produced nothing, screenplay_ingested must stay False
+    so the next run can try again rather than being locked out."""
+    _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40)
+
+    persist_breakdown({"title": "", "scenes": [], "characters": []})
+
+    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    assert project.screenplay_ingested is False
