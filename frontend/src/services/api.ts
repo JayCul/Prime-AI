@@ -63,6 +63,8 @@ export interface ScriptStatus {
   has_screenplay: boolean;
   characters: number;
   preview: string;
+  source_name: string;
+  is_demo: boolean;
 }
 
 export const getRuns = () => getJson<AnalysisRun[]>(`/api/runs`);

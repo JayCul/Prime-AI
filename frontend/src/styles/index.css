@@ -8,7 +8,43 @@
    doing most of the work.
    ============================================================ */
 
-:root {
+/* Every colour is a token so the two themes swap wholesale. Components
+   reference tokens only - no hardcoded hex - which is what lets the
+   theme switch without touching a single component. */
+
+:root,
+:root[data-theme="light"] {
+  --bg: #f6f6f8;
+  --bg-vignette: radial-gradient(ellipse at 50% -10%, #ffffff 0%, #f1f1f4 62%);
+  --panel: #ffffff;
+  --panel-raised: #f2f2f5;
+  --border: #dcdce3;
+  --border-soft: #e8e8ee;
+
+  --text: #14141a;
+  --text-muted: #55555f;
+  --text-dim: #83838f;
+
+  /* The accent darkens on light backgrounds. The dark theme's #d9822b
+     sits at roughly 2.4:1 on white, which fails contrast for text; this
+     is the same tungsten hue taken down to a readable weight. */
+  --amber: #b3600f;
+  --amber-bright: #8f4a06;
+  --amber-dim: rgba(179, 96, 15, 0.11);
+
+  --teal: #0f7a68;
+  --teal-dim: rgba(15, 122, 104, 0.11);
+  --red: #c0322e;
+  --red-bright: #a82724;
+  --red-dim: rgba(192, 50, 46, 0.1);
+  --violet: #5544c9;
+
+  /* On light, the amber primary button needs light text, not dark. */
+  --on-accent: #ffffff;
+  --shadow-panel: 0 1px 2px rgba(20, 20, 26, 0.04), 0 1px 3px rgba(20, 20, 26, 0.06);
+}
+
+:root[data-theme="dark"] {
   --bg: #0a0a0c;
   --bg-vignette: radial-gradient(ellipse at 50% -10%, #16161c 0%, #0a0a0c 62%);
   --panel: #111116;
@@ -33,12 +69,22 @@
   --red-dim: rgba(217, 83, 79, 0.14);
   --violet: #7c6cf0;
 
+  --on-accent: #1a1206;
+  --shadow-panel: none;
+}
+
+:root {
   --font-display: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 
   --radius: 12px;
   --radius-sm: 8px;
+
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -91,7 +137,7 @@ body {
 
 .sidebar {
   border-right: 1px solid var(--border-soft);
-  background: #0c0c10;
+  background: var(--panel-raised);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -228,6 +274,7 @@ body {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   padding: 18px;
+  box-shadow: var(--shadow-panel);
 }
 
 .panel-title {
@@ -328,13 +375,13 @@ body {
 .btn-primary {
   background: var(--amber);
   border-color: var(--amber);
-  color: #1a1206;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) {
   background: var(--amber-bright);
   border-color: var(--amber-bright);
-  color: #1a1206;
+  color: var(--on-accent);
 }
 
 .pill {
@@ -408,4 +455,30 @@ body {
 
 .mono {
   font-family: var(--font-mono);
+}
+
+
+/* --- theme toggle --------------------------------------------------- */
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.theme-toggle:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.theme-toggle svg {
+  width: 15px;
+  height: 15px;
 }

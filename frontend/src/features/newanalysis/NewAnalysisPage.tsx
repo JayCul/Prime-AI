@@ -16,6 +16,7 @@ export default function NewAnalysisPage({
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"upload" | "paste">("upload");
   const [pasted, setPasted] = useState("");
+  const [chosenFile, setChosenFile] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -27,6 +28,7 @@ export default function NewAnalysisPage({
 
   const onPick = async (file: File | undefined) => {
     if (!file) return;
+    setChosenFile(file.name);
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -38,6 +40,8 @@ export default function NewAnalysisPage({
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      // Reset the input's value so re-picking the SAME file still fires
+      // a change event; without this a retry after an error looks dead.
       if (fileRef.current) fileRef.current.value = "";
     }
   };
@@ -101,6 +105,9 @@ export default function NewAnalysisPage({
                 <span className="dot" />
                 Your screenplay loaded
               </span>
+              {script.source_name && (
+                <span className="mono" style={{ fontSize: 11.5 }}>{script.source_name}</span>
+              )}
               <span className="mono" style={{ fontSize: 11, color: "var(--text-dim)" }}>
                 {script.characters.toLocaleString()} characters
               </span>
@@ -131,19 +138,37 @@ export default function NewAnalysisPage({
               <strong>.fountain</strong> file, paste it directly, or run the analysis against the
               bundled Project Aurora demo.
             </p>
-            <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.txt,.fountain,.md"
+              onChange={(e) => onPick(e.target.files?.[0])}
+              disabled={busy}
+              // Hidden: the native control cannot be styled to match the
+              // rest of the interface, so a real button drives it instead.
+              style={{ display: "none" }}
+            />
+
+            <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
               <button
                 className={`btn${mode === "upload" ? " btn-primary" : ""}`}
                 style={{ padding: "6px 14px", fontSize: 12.5 }}
-                onClick={() => setMode("upload")}
+                onClick={() => {
+                  setMode("upload");
+                  setError(null);
+                  fileRef.current?.click();
+                }}
                 disabled={busy}
               >
-                Upload a file
+                {busy && mode === "upload" ? "Reading file…" : "Upload a file"}
               </button>
               <button
                 className={`btn${mode === "paste" ? " btn-primary" : ""}`}
                 style={{ padding: "6px 14px", fontSize: 12.5 }}
-                onClick={() => setMode("paste")}
+                onClick={() => {
+                  setMode("paste");
+                  setError(null);
+                }}
                 disabled={busy}
               >
                 Paste text
@@ -152,17 +177,38 @@ export default function NewAnalysisPage({
 
             {mode === "upload" ? (
               <>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".pdf,.txt,.fountain,.md"
-                  onChange={(e) => onPick(e.target.files?.[0])}
-                  disabled={busy}
-                  style={{ fontSize: 12.5, color: "var(--text-muted)" }}
-                />
-                <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
-                  Text-based PDFs only. Scanned or image-only PDFs cannot be read and will be rejected
-                  rather than analysed as an empty script.
+                {chosenFile && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "8px 12px",
+                      background: "var(--panel-raised)",
+                      border: "1px solid var(--border)",
+                      borderRadius: 8,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <span style={{ color: "var(--amber-bright)", fontSize: 13 }}>&#9679;</span>
+                    <span className="mono" style={{ fontSize: 12 }}>{chosenFile}</span>
+                    <button
+                      className="btn"
+                      style={{ marginLeft: "auto", padding: "3px 10px", fontSize: 11 }}
+                      onClick={() => {
+                        setChosenFile(null);
+                        setError(null);
+                        fileRef.current?.click();
+                      }}
+                      disabled={busy}
+                    >
+                      Choose another
+                    </button>
+                  </div>
+                )}
+                <p style={{ margin: 0, fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
+                  Text-based PDFs only. Scanned or image-only PDFs cannot be read and will be
+                  rejected rather than analysed as an empty script.
                 </p>
               </>
             ) : (

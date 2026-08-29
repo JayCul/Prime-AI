@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { cancelObjective, getOverview, getStatus } from "./services/api";
 import type { ProjectOverview } from "./types/domain";
 import { useAgentStream } from "./hooks/useAgentStream";
+import { useTheme } from "./hooks/useTheme";
 import OverviewPage from "./features/overview/OverviewPage";
 import AgentsPage from "./features/agents/AgentsPage";
 import ScriptPage from "./features/script/ScriptPage";
@@ -58,6 +59,7 @@ export default function App() {
   // was swallowed and the UI span forever.
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
   const { events, agents, refreshAgents } = useAgentStream();
+  const { theme, toggle: toggleTheme } = useTheme();
   const location = useLocation();
 
   const refresh = async () => {
@@ -161,6 +163,25 @@ export default function App() {
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <button
+              className="theme-toggle"
+              onClick={toggleTheme}
+              title={theme === "light" ? "Switch to dark" : "Switch to light"}
+              aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+            >
+              {theme === "light" ? (
+                // Moon: click to go dark.
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+                </svg>
+              ) : (
+                // Sun: click to go light.
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+                </svg>
+              )}
+            </button>
             {backendUp === false && (
               <span className="pill failed">
                 <span className="dot" />

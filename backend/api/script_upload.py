@@ -195,6 +195,8 @@ async def script_status() -> dict:
         "has_screenplay": bool(text),
         "characters": len(text),
         "preview": text[:400],
+        "source_name": project.screenplay_source_name if project else "",
+        "is_demo": project.is_demo if project else True,
     }
 
 
