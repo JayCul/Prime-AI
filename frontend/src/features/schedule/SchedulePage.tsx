@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { POLL, getSchedule } from "../../services/api";
 
-const BASE = import.meta.env.VITE_BACKEND_URL || "http://localhost:8100";
 
 interface Day {
   day_number: number;
@@ -26,12 +26,11 @@ export default function SchedulePage() {
 
   useEffect(() => {
     const load = () =>
-      fetch(`${BASE}/api/projects/aurora/schedule`)
-        .then((r) => r.json())
+      getSchedule()
         .then(setData)
         .catch(() => setData(null));
     load();
-    const id = setInterval(load, 5000);
+    const id = setInterval(load, POLL.page);
     return () => clearInterval(id);
   }, []);
 

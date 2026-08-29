@@ -26,6 +26,13 @@ SPECIALIST_MODEL = os.environ.get("PRIME_AI_SPECIALIST_MODEL", "gemini-2.5-flash
 # --- Partner integration --------------------------------------------------
 PARALLEL_API_KEY = os.environ.get("PARALLEL_API_KEY", "")
 
+# --- Project --------------------------------------------------------------
+# Single-project demo (see docs/decisions.md). Defined ONCE here because it
+# was previously declared in both seed_aurora.py and project_tools.py, and
+# two sources of truth for an identifier is a silent-breakage waiting to
+# happen.
+PROJECT_ID = os.environ.get("PRIME_AI_PROJECT_ID", "aurora")
+
 # --- Persistence ----------------------------------------------------------
 DB_PATH = BACKEND_ROOT / os.environ.get("PRIME_AI_DB_PATH", "prime_ai.db")
 

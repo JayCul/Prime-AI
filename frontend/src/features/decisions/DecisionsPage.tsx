@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getDecisions, resolveDecision } from "../../services/api";
+import { POLL, getDecisions, resolveDecision } from "../../services/api";
 import type { Decision } from "../../services/api";
 
 const money = (n: number) =>
@@ -22,7 +22,7 @@ export default function DecisionsPage({ onResolved }: { onResolved?: () => void 
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 4000);
+    const id = setInterval(load, POLL.decisions);
     return () => clearInterval(id);
   }, [load]);
 

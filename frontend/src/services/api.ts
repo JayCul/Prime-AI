@@ -1,7 +1,17 @@
 import type { AgentEvent, AgentInfo, ContinuityIssue, ProductionRisk, ProjectOverview, Scene } from "../types/domain";
 
 const BASE = import.meta.env.VITE_BACKEND_URL || "http://localhost:8100";
+
+/** Single-project demo. Centralised so it appears exactly once. */
 const PROJECT = "aurora";
+
+/** Poll intervals, in one place rather than scattered as magic numbers
+ *  across components that each picked their own. */
+export const POLL = {
+  status: 2500,
+  decisions: 4000,
+  page: 5000,
+} as const;
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
@@ -163,3 +173,52 @@ export async function pasteScript(text: string, title = "Pasted screenplay") {
   if (!res.ok) throw new Error(body?.detail || `Paste failed (HTTP ${res.status})`);
   return body as { uploaded: boolean; filename: string; characters: number; preview: string };
 }
+
+// --- endpoints that pages previously fetched raw ----------------------
+
+export interface ScheduleDayView {
+  day_number: number;
+  shoot_date: string | null;
+  location_name: string;
+  scene_numbers: number[];
+  cast_names: string[];
+  estimated_cost: number;
+}
+export interface ScheduleView {
+  exists: boolean;
+  version?: number;
+  versions: number;
+  rationale?: string;
+  days: ScheduleDayView[];
+  total_estimated_cost?: number;
+}
+
+export interface ResearchSourceView { title: string; url: string; excerpt: string }
+export interface ResearchFindingView {
+  id: string;
+  query: string;
+  summary: string;
+  sources: ResearchSourceView[];
+  suitability_score: number | null;
+  pros: string[];
+  risks: string[];
+}
+
+export interface PostProductionView {
+  has_data: boolean;
+  has_schedule?: boolean;
+  total_scenes?: number;
+  scheduled_scenes?: number;
+  unscheduled_scenes?: { number: number; heading: string; location?: string; complexity?: number }[];
+  vfx_scenes?: { number: number; heading: string; requirements?: string[] }[];
+  audio_scenes?: { number: number; heading: string; requirements?: string[] }[];
+  unresolved_continuity?: {
+    id: string; title: string; scene_number: number | null; severity: string; recommendation: string;
+  }[];
+  capture_tracking_available?: boolean;
+}
+
+export const getSchedule = () => getJson<ScheduleView>(`/api/projects/${PROJECT}/schedule`);
+export const getResearch = () => getJson<ResearchFindingView[]>(`/api/projects/${PROJECT}/research`);
+export const getPostProduction = () => getJson<PostProductionView>(`/api/projects/${PROJECT}/post-production`);
+export const getHealth = () => getJson<{ parallel_configured: boolean }>(`/health`);

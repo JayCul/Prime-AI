@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { POLL, getPostProduction } from "../../services/api";
 
-const BASE = import.meta.env.VITE_BACKEND_URL || "http://localhost:8100";
 
 interface SceneRef {
   number: number;
@@ -67,12 +67,11 @@ export default function PostProductionPage() {
 
   useEffect(() => {
     const load = () =>
-      fetch(`${BASE}/api/projects/aurora/post-production`)
-        .then((r) => r.json())
+      getPostProduction()
         .then(setData)
         .catch(() => setData(null));
     load();
-    const id = setInterval(load, 5000);
+    const id = setInterval(load, POLL.page);
     return () => clearInterval(id);
   }, []);
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getHealth, getResearch } from "../../services/api";
 
 interface ResearchSource {
   title: string;
@@ -15,19 +16,16 @@ interface Finding {
   risks: string[];
 }
 
-const BASE = import.meta.env.VITE_BACKEND_URL || "http://localhost:8100";
 
 export default function ResearchPage() {
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [parallelReady, setParallelReady] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch(`${BASE}/api/projects/aurora/research`)
-      .then((r) => r.json())
+    getResearch()
       .then(setFindings)
       .catch(() => setFindings([]));
-    fetch(`${BASE}/health`)
-      .then((r) => r.json())
+    getHealth()
       .then((h) => setParallelReady(Boolean(h.parallel_configured)))
       .catch(() => setParallelReady(false));
   }, []);

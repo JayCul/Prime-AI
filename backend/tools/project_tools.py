@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+import config
 from api.deps import get_repo
 from domain.enums import AgentRole, EventType, MemoryKind, Severity
 from domain.models import (
@@ -31,7 +32,7 @@ from domain.models import (
 from orchestration import events
 from persistence import repository as repo_mod
 
-PROJECT_ID = "aurora"  # single-project demo; see docs/decisions.md
+PROJECT_ID = config.PROJECT_ID  # single source of truth lives in config
 
 
 # --- reads ----------------------------------------------------------------

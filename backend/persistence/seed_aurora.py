@@ -1,5 +1,24 @@
 """Project Aurora: the demo film.
 
+EVERYTHING IN THIS FILE IS FICTION. The film, its cast, their day rates,
+the locations and the budget are invented to give the agents a realistic
+project to operate on. Nothing here is derived from a real production,
+and none of it comes from an uploaded screenplay.
+
+That matters for reading the UI honestly:
+
+  - Budget "version 1" ($452,700 projected against $480,000 approved) is
+    this file's hardcoded numbers. The contingency and utilisation shown
+    next to it are computed from them, but the inputs are made up.
+  - Budget version 2+ IS real: the Finance Agent derives it from the cast
+    and location day rates below multiplied by the days the Scheduling
+    Agent actually assigned, and Python sums the line items.
+  - An UPLOADED screenplay gets no budget at all, because it carries no
+    rate card. See api/script_upload.py, which clears all of this.
+
+The day rates are chosen to be plausible for a medium-budget feature,
+not researched. Treat them as set dressing.
+
 Five deliberate problems are planted here, because the crisis workflow
 later has to find real things rather than invent them:
 
@@ -21,6 +40,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import config
 from domain.enums import (
     AgentRole,
     AgentStatus,
@@ -50,7 +70,7 @@ from domain.models import (
 from persistence import repository as repo_mod
 from persistence.repository import Repository
 
-PROJECT_ID = "aurora"
+PROJECT_ID = config.PROJECT_ID
 SHOOT_START = date(2026, 9, 1)
 
 

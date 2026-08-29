@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { cancelObjective, getOverview, getStatus } from "./services/api";
+import { POLL, cancelObjective, getOverview, getStatus } from "./services/api";
 import type { ProjectOverview } from "./types/domain";
 import { useAgentStream } from "./hooks/useAgentStream";
 import { useTheme } from "./hooks/useTheme";
@@ -94,7 +94,7 @@ export default function App() {
         // Surface it instead of leaving a spinner up forever.
         setBackendUp(false);
       }
-    }, 2500);
+    }, POLL.status);
     return () => clearInterval(id);
   }, []);
 
