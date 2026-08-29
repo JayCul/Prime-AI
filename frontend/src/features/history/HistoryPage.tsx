@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { getRuns } from "../../services/api";
 import type { AnalysisRun } from "../../services/api";
 
@@ -22,7 +23,7 @@ export default function HistoryPage({ refreshKey }: { refreshKey: number }) {
     getRuns().then(setRuns).catch(() => setRuns([]));
   }, [refreshKey]);
 
-  if (!runs) return <div className="empty">Loading history…</div>;
+  if (!runs) return <Loader message="Loading history..." />;
   if (runs.length === 0)
     return (
       <div className="empty">

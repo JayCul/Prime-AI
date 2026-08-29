@@ -1,4 +1,5 @@
 import type { AgentEvent, ProjectOverview } from "../../types/domain";
+import { Loader } from "../../components/Loader";
 import ActivityFeed from "../activity/ActivityFeed";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
@@ -11,7 +12,7 @@ export default function OverviewPage({
   events: AgentEvent[];
 }) {
   if (!overview) {
-    return <div className="empty">Loading Project Aurora…</div>;
+    return <Loader message="Loading Project Aurora..." />;
   }
 
   const { project, counts, budget, budget_derived } = overview;

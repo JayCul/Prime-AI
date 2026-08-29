@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { POLL, getSchedule } from "../../services/api";
 
 
@@ -34,7 +35,7 @@ export default function SchedulePage() {
     return () => clearInterval(id);
   }, []);
 
-  if (!data) return <div className="empty">Loading schedule…</div>;
+  if (!data) return <Loader message="Loading schedule..." />;
   if (!data.exists)
     return (
       <div className="empty">

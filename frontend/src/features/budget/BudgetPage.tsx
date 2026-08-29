@@ -1,9 +1,31 @@
 import type { ProjectOverview } from "../../types/domain";
+import { Loader } from "../../components/Loader";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
 
 export default function BudgetPage({ overview }: { overview: ProjectOverview | null }) {
-  if (!overview?.budget) return <div className="empty">Loading budget…</div>;
+  // Two genuinely different states that were previously collapsed into
+  // one, so a project with no budget yet said "Loading budget..." forever:
+  //   overview === null        -> still fetching
+  //   overview.budget === null -> fetched, and no budget exists yet
+  if (!overview) return <Loader message="Loading budget..." />;
+
+  if (!overview.budget) {
+    return (
+      <div className="empty">
+        No budget yet.
+        <br />
+        The Finance Agent builds one during an analysis, costed from the schedule.
+        {!overview.project.is_demo && (
+          <>
+            <br />
+            <br />
+            This screenplay was uploaded, so it has no cast or location rates to cost against.
+          </>
+        )}
+      </div>
+    );
+  }
 
   const { budget, budget_derived } = overview;
   const pct = budget_derived ? Math.round(budget_derived.utilization * 100) : 0;

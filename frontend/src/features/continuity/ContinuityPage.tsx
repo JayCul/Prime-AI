@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { getContinuity } from "../../services/api";
 import type { ContinuityIssue } from "../../types/domain";
 
@@ -9,7 +10,7 @@ export default function ContinuityPage() {
     getContinuity().then(setIssues).catch(() => setIssues([]));
   }, []);
 
-  if (!issues) return <div className="empty">Loading continuity report…</div>;
+  if (!issues) return <Loader message="Loading continuity report..." />;
   if (issues.length === 0)
     return <div className="empty">No continuity issues found. The Continuity Agent has not run yet.</div>;
 

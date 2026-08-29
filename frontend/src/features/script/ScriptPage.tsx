@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { getScenes } from "../../services/api";
 import type { Scene } from "../../types/domain";
 
@@ -9,7 +10,7 @@ export default function ScriptPage() {
     getScenes().then(setScenes).catch(() => setScenes([]));
   }, []);
 
-  if (!scenes) return <div className="empty">Loading screenplay…</div>;
+  if (!scenes) return <Loader message="Loading screenplay..." />;
   if (scenes.length === 0) return <div className="empty">No scenes found.</div>;
 
   return (

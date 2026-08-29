@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { POLL, getDecisions, resolveDecision } from "../../services/api";
 import type { Decision } from "../../services/api";
 
@@ -37,7 +38,7 @@ export default function DecisionsPage({ onResolved }: { onResolved?: () => void 
     }
   };
 
-  if (!decisions) return <div className="empty">Loading decisions…</div>;
+  if (!decisions) return <Loader message="Loading decisions..." />;
   if (decisions.length === 0)
     return (
       <div className="empty">

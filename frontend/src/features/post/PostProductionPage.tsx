@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { POLL, getPostProduction } from "../../services/api";
 
 
@@ -75,7 +76,7 @@ export default function PostProductionPage() {
     return () => clearInterval(id);
   }, []);
 
-  if (!data) return <div className="empty">Loading post-production status…</div>;
+  if (!data) return <Loader message="Loading post-production status..." />;
   if (!data.has_data) return <div className="empty">No scenes yet. Run an analysis first.</div>;
 
   const unscheduled = data.unscheduled_scenes ?? [];

@@ -482,3 +482,98 @@ body {
   width: 15px;
   height: 15px;
 }
+
+
+/* --- loading states -------------------------------------------------- */
+
+/* Scoped to the content area only. The sidebar and topbar stay usable
+   while a page loads or the agents work, so navigation and Cancel are
+   never blocked by a spinner. */
+
+.page {
+  position: relative;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--amber);
+  animation: spin 0.7s linear infinite;
+}
+.spinner.sm {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 64px 18px;
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* A thin indeterminate bar pinned to the top of the content area while
+   agents are working. Deliberately not an overlay: the data already on
+   screen stays readable and scrollable while the run continues. */
+.page-progress {
+  position: sticky;
+  top: -22px;
+  margin: -22px -24px 18px;
+  height: 2px;
+  background: var(--border-soft);
+  overflow: hidden;
+  z-index: 5;
+}
+.page-progress > span {
+  display: block;
+  height: 100%;
+  width: 34%;
+  background: var(--amber);
+  animation: indeterminate 1.15s ease-in-out infinite;
+}
+
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(340%);
+  }
+}
+
+.working-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .page-progress > span {
+    animation: none;
+  }
+  .page-progress > span {
+    width: 100%;
+  }
+}

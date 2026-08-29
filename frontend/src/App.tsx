@@ -4,6 +4,7 @@ import { POLL, cancelObjective, getOverview, getStatus } from "./services/api";
 import type { ProjectOverview } from "./types/domain";
 import { useAgentStream } from "./hooks/useAgentStream";
 import { useTheme } from "./hooks/useTheme";
+import { PageProgress } from "./components/Loader";
 import OverviewPage from "./features/overview/OverviewPage";
 import AgentsPage from "./features/agents/AgentsPage";
 import ScriptPage from "./features/script/ScriptPage";
@@ -205,6 +206,9 @@ export default function App() {
         </header>
 
         <main className="page">
+          {/* Scoped to the content area: the sidebar and the Cancel button
+              in the topbar stay usable while a run is in flight. */}
+          {running && <PageProgress label="Agents are working. Results appear as each one reports back." />}
           <Routes>
             <Route path="/" element={<Navigate to="/overview" replace />} />
             <Route

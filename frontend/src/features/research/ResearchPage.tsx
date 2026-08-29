@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { getHealth, getResearch } from "../../services/api";
 
 interface ResearchSource {
@@ -30,7 +31,7 @@ export default function ResearchPage() {
       .catch(() => setParallelReady(false));
   }, []);
 
-  if (!findings) return <div className="empty">Loading research…</div>;
+  if (!findings) return <Loader message="Loading research..." />;
 
   return (
     <div className="grid" style={{ gap: 16, maxWidth: 900 }}>
