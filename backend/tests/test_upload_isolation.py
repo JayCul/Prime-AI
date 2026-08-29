@@ -21,35 +21,23 @@ from persistence import repository as repo_mod
 from persistence.seed_aurora import PROJECT_ID, seed
 
 
-@pytest.fixture(autouse=True)
-def repo(tmp_path, monkeypatch):
-    from api import deps
-    from persistence.repository import Repository
-
-    r = Repository(tmp_path / "t.db")
-    monkeypatch.setattr(deps, "_repo", r)
-    seed(r)
-    return r
+# The `repo` fixture now lives in conftest.py, shared with the other
+# suites rather than copied into each one.
 
 
 def _simulate_upload(repo, text: str, name: str = "other-film.txt"):
-    """Mirrors what api/script_upload.py does on a successful upload."""
-    for collection in (
-        repo_mod.SCENES, repo_mod.CHARACTERS, repo_mod.LOCATIONS, repo_mod.CAST,
-        repo_mod.CREW, repo_mod.CONSTRAINTS, repo_mod.RISKS, repo_mod.CONTINUITY,
-        repo_mod.BUDGETS, repo_mod.SCHEDULES, repo_mod.RESEARCH, repo_mod.MEMORY,
-        repo_mod.REQUIREMENTS,
-    ):
-        repo.clear_collection(collection, PROJECT_ID)
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
-    project.screenplay_text = text
-    project.screenplay_source_name = name
-    project.screenplay_ingested = False
-    project.is_demo = False
-    project.name = name.rsplit(".", 1)[0]
-    project.total_budget = 0.0
-    repo.put(repo_mod.PROJECTS, project)
-    return project
+    """Loads a screenplay through the REAL upload path.
+
+    This previously hand-rolled a copy of what the endpoint does, and the
+    copy drifted: it forgot to clear the genre, so a test asserting that
+    an un-ingested project has no genre failed against a stale
+    "Sci-fi thriller" the real code would have cleared. Calling the actual
+    function removes the possibility of that divergence entirely.
+    """
+    from api.script_upload import _apply_screenplay
+
+    _apply_screenplay(text, name)
+    return repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
 
 
 def test_seeded_demo_starts_with_aurora_data(repo):
@@ -189,7 +177,9 @@ def test_null_title_does_not_rename_the_project(repo):
     )
 
     project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
-    assert project.name == "my-film"
+    # The filename-derived placeholder survives, made readable: a model
+    # returning the literal string "null" must not rename the project.
+    assert project.name == "My Film"
     assert project.genre != "none"
 
 
@@ -326,3 +316,57 @@ def test_a_failure_must_not_leave_the_project_gutted(repo, monkeypatch):
     assert repo.count(repo_mod.SCENES, PROJECT_ID) == 47, (
         "a mid-write failure destroyed the project's scenes"
     )
+
+
+def test_get_project_does_not_expose_the_filename_as_a_title(repo):
+    """Regression: get_project dumped the raw model, so `name` (the real
+    title) and `screenplay_source_name` (the uploaded filename) sat side
+    by side with nothing distinguishing them. The Studio Director then
+    referred to the film by its FILENAME in an executive summary, saying
+    "a screenplay for 'The Last Signal'" when the ingested title was
+    "The Lighthouse Signal"."""
+    from tools.project_tools import get_project
+
+    _simulate_upload(repo, "INT. ROOM - DAY\n" * 60, name="the-last-signal.txt")
+    persist_breakdown(
+        {
+            "title": "The Lighthouse Signal",
+            "genre": "Thriller",
+            "scenes": [{"number": 1, "heading": "INT. ROOM - DAY", "character_names": []}],
+            "characters": [],
+        }
+    )
+
+    data = get_project()
+
+    assert data["title"] == "The Lighthouse Signal"
+    # The filename must still be available, but never as a bare name the
+    # model could mistake for the title.
+    assert "name" not in data
+    assert data["source_file"] == "the-last-signal.txt"
+    assert "NOT the film's title" in data["source_file_note"]
+
+
+def test_get_project_flags_a_provisional_title_before_ingest(repo):
+    """Before the screenplay is broken down the title is only a guess from
+    the filename. The agents must be told, or they state it as fact."""
+    from tools.project_tools import get_project
+
+    _simulate_upload(repo, "INT. ROOM - DAY\n" * 60, name="untitled-draft.txt")
+
+    data = get_project()
+    assert "title_note" in data
+    assert "provisional" in data["title_note"]
+    assert data["genre"] is None
+
+
+def test_demo_project_has_no_provisional_or_filename_noise(repo):
+    """The bundled demo has a real title and no uploaded file, so neither
+    caveat should appear and clutter the Director's context."""
+    from tools.project_tools import get_project
+
+    data = get_project()
+    assert data["title"] == "Aurora"
+    assert data["genre"] == "Sci-fi thriller"
+    assert "source_file" not in data
+    assert "title_note" not in data

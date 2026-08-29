@@ -7,6 +7,9 @@ Shape:
                   v
             script_ingest          (fast no-op unless a script was uploaded)
                   |
+                  v
+          persist_breakdown        (writes scenes/characters/locations)
+                  |
       +-----------+-----------+
       v           v           v
   creative    production   research    (concurrent)
@@ -21,7 +24,15 @@ Shape:
                   v
           director_synthesis
 
-Three things here are load-bearing rather than stylistic.
+Four things here are load-bearing rather than stylistic.
+
+0. persist_breakdown IS A NODE. An LlmAgent returns its structured result
+   through session state, not as a node output event, so the runner could
+   only see the breakdown once the whole graph had finished. Scheduling,
+   Finance and the Director all ran against a database that had not been
+   written yet and honestly reported having no scenes. Making the write a
+   node puts it on the critical path where the data dependency actually
+   is.
 
 1. The JoinNode. The Phase 1 spike proved that wiring several nodes
    straight into one successor makes that successor run once PER INBOUND
@@ -43,7 +54,9 @@ Three things here are load-bearing rather than stylistic.
 
 from __future__ import annotations
 
-from google.adk.workflow import Edge, JoinNode, START, Workflow, node
+from typing import Any
+
+from google.adk.workflow import Edge, FunctionNode, JoinNode, START, Workflow, node
 
 from agents.director import build_director_planner, build_director_synthesizer
 from agents.ingest import build_script_ingest_agent
@@ -61,10 +74,43 @@ from agents.specialists import (
 # config.RUN_TIMEOUT_SECONDS along the critical path.
 PLANNER_TIMEOUT = 90.0
 INGEST_TIMEOUT = 150.0  # a feature screenplay is the largest single input
+PERSIST_TIMEOUT = 30.0  # local database writes only, no model call
 SPECIALIST_TIMEOUT = 120.0
 SCHEDULING_TIMEOUT = 120.0
 FINANCE_TIMEOUT = 120.0
 SYNTHESIS_TIMEOUT = 120.0
+
+
+def _persist_script_breakdown(script_breakdown: Any = None) -> dict:
+    """Writes the ingested screenplay to the database, as a graph node.
+
+    This has to be a node rather than something the runner does after the
+    run, and that distinction was a real bug rather than a preference.
+
+    An LlmAgent delivers its structured result through `output_key` into
+    SESSION STATE, not as a node output event. The runner therefore could
+    not see the breakdown while the graph was executing, and only
+    persisted it in its post-run reconciliation pass. Measured on a real
+    upload: scheduling ran at 07:17:28, finance at 07:17:36, synthesis at
+    07:17:55, and the scenes were not written until 07:18:06. Every
+    downstream agent queried an empty database and truthfully reported
+    "no scenes or locations", so an uploaded screenplay could never
+    produce a schedule or a budget.
+
+    `parameter_binding` defaults to 'state', so `script_breakdown` is
+    bound from the ingest agent's `output_key` of the same name.
+    """
+    from agents.ingest import persist_breakdown
+
+    if not script_breakdown:
+        # No script was uploaded, or ingest returned nothing. Both are
+        # legitimate; the demo film is already seeded in the database.
+        return {"persisted": False, "reason": "no screenplay breakdown to persist"}
+
+    if hasattr(script_breakdown, "model_dump"):
+        script_breakdown = script_breakdown.model_dump()
+
+    return persist_breakdown(script_breakdown)
 
 
 def build_production_workflow() -> Workflow:
@@ -73,6 +119,13 @@ def build_production_workflow() -> Workflow:
     cross-run state bleed."""
     planner = node(build_director_planner(), name="director_planner", timeout=PLANNER_TIMEOUT)
     ingest = node(build_script_ingest_agent(), name="script_ingest", timeout=INGEST_TIMEOUT)
+    # Sits between ingest and the fan-out so the specialists read a
+    # populated database. See _persist_script_breakdown.
+    persist = FunctionNode(
+        func=_persist_script_breakdown,
+        name="persist_breakdown",
+        timeout=PERSIST_TIMEOUT,
+    )
     creative = node(build_creative_agent(), name="creative", timeout=SPECIALIST_TIMEOUT)
     production = node(build_production_agent(), name="production", timeout=SPECIALIST_TIMEOUT)
     # Research reaches the live web, so it is the slowest specialist.
@@ -90,9 +143,10 @@ def build_production_workflow() -> Workflow:
         edges=[
             Edge(from_node=START, to_node=planner),
             Edge(from_node=planner, to_node=ingest),
-            Edge(from_node=ingest, to_node=creative),
-            Edge(from_node=ingest, to_node=production),
-            Edge(from_node=ingest, to_node=research),
+            Edge(from_node=ingest, to_node=persist),
+            Edge(from_node=persist, to_node=creative),
+            Edge(from_node=persist, to_node=production),
+            Edge(from_node=persist, to_node=research),
             Edge(from_node=creative, to_node=analysis_done),
             Edge(from_node=production, to_node=analysis_done),
             Edge(from_node=research, to_node=analysis_done),

@@ -188,17 +188,36 @@ def _verify_claims_against_state(outputs: dict) -> None:
         budgets = repo.list(repo_mod.BUDGETS, Budget, project_id=PROJECT_ID)
         current = next((b for b in budgets if not b.superseded), None)
         stored = current.projected if current else None
-        # Tolerate rounding, not a different answer.
-        if claimed and stored is not None and abs(float(claimed) - float(stored)) > 1.0:
-            events.emit(
-                PROJECT_ID,
-                EventType.TASK_FAILED,
-                f"Finance reported ${float(claimed):,.0f} but the saved budget is "
-                f"${float(stored):,.0f}. The figure was not persisted, so the saved "
-                f"budget is authoritative.",
-                actor=AgentRole.FINANCE,
-                detail={"claimed": claimed, "stored": stored},
-            )
+        if claimed:
+            if stored is None:
+                # No budget row exists at all. This slipped through for a
+                # long time because the comparison below required a
+                # stored value to compare against, so the WORST case -
+                # a confident figure backed by nothing - was the one case
+                # that raised no warning. Observed: Finance said "around
+                # $41,000" and the Director reported "a preliminary
+                # budget has been drafted" while the Budget page was
+                # empty.
+                events.emit(
+                    PROJECT_ID,
+                    EventType.TASK_FAILED,
+                    f"Finance reported ${float(claimed):,.0f} but never saved a budget, "
+                    f"so no figure is backed by stored line items. Treat it as an "
+                    f"unverified estimate, not a drafted budget.",
+                    actor=AgentRole.FINANCE,
+                    detail={"claimed": claimed, "stored": None},
+                )
+            # Tolerate rounding, not a different answer.
+            elif abs(float(claimed) - float(stored)) > 1.0:
+                events.emit(
+                    PROJECT_ID,
+                    EventType.TASK_FAILED,
+                    f"Finance reported ${float(claimed):,.0f} but the saved budget is "
+                    f"${float(stored):,.0f}. The figure was not persisted, so the saved "
+                    f"budget is authoritative.",
+                    actor=AgentRole.FINANCE,
+                    detail={"claimed": claimed, "stored": stored},
+                )
 
     research = outputs.get("research")
     if isinstance(research, dict) and not research.get("unavailable"):
@@ -309,7 +328,22 @@ async def run_objective(
                 new_message=types.Content(role="user", parts=[types.Part(text=objective_text)]),
             ):
                 name = _node_name(event)
-                if not name or name not in _NODE_META:
+                if not name:
+                    continue
+
+                # persist_breakdown is a plain database write, not an
+                # agent. It emits its own precise event ("Script broken
+                # down: N scenes...") from inside persist_breakdown, so
+                # it gets recorded but not narrated a second time. It is
+                # tracked here so the post-run pass can tell whether the
+                # breakdown already reached the database.
+                if name == "persist_breakdown":
+                    persisted = getattr(event, "output", None)
+                    if persisted is not None:
+                        outputs[name] = persisted
+                    continue
+
+                if name not in _NODE_META:
                     continue
                 role, activity = _NODE_META[name]
 
@@ -332,8 +366,6 @@ async def run_objective(
                     continue
 
                 outputs[name] = output
-                if name == "script_ingest":
-                    _persist_ingest(output)
                 _mark_node_complete(role, activity, name, output)
 
         # The hard ceiling. A hung agent must not be able to wedge the
@@ -366,7 +398,13 @@ async def run_objective(
             if value is None or node_name in outputs:
                 continue
             outputs[node_name] = value
-            if node_name == "script_ingest":
+            if node_name == "script_ingest" and "persist_breakdown" not in outputs:
+                # Safety net only. The persist_breakdown NODE owns this
+                # now, because persisting here happens after the whole
+                # graph has run - far too late for the specialists that
+                # need the scenes. This branch covers the case where that
+                # node did not execute at all, so an ingested screenplay
+                # still reaches the database rather than being lost.
                 _persist_ingest(value)
             role, activity = _NODE_META[node_name]
             _mark_node_complete(role, activity, node_name, value)

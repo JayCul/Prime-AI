@@ -40,9 +40,54 @@ PROJECT_ID = config.PROJECT_ID  # single source of truth lives in config
 
 def get_project() -> dict:
     """Returns the film's top-level facts: title, genre, logline, budget
-    ceiling, target shoot days and start date."""
+    ceiling, target shoot days and start date.
+
+    Use `title` when referring to the film. Do NOT use `source_file`: that
+    is the name of the uploaded document, which is often unrelated to the
+    film's actual title.
+    """
     project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
-    return project.model_dump(mode="json") if project else {"error": "project not found"}
+    if project is None:
+        return {"error": "project not found"}
+
+    # A curated shape rather than a raw model dump. Dumping the model
+    # exposed `name` and `screenplay_source_name` side by side with
+    # nothing distinguishing them, and the Studio Director referred to the
+    # film by its FILENAME in an executive summary - it said "a screenplay
+    # for 'The Last Signal'" when the ingested title was "The Lighthouse
+    # Signal". Naming the fields for their meaning removes the ambiguity.
+    title_is_provisional = not project.is_demo and not project.screenplay_ingested
+
+    data: dict[str, Any] = {
+        "title": project.name,
+        "genre": project.genre or None,
+        "logline": project.logline or None,
+        "synopsis": project.synopsis or None,
+        "approved_budget": project.total_budget,
+        "target_shoot_days": project.target_shoot_days,
+        "principal_photography_start": (
+            project.principal_photography_start.isoformat()
+            if project.principal_photography_start
+            else None
+        ),
+        "is_demo_film": project.is_demo,
+    }
+
+    if project.screenplay_source_name:
+        data["source_file"] = project.screenplay_source_name
+        data["source_file_note"] = (
+            "This is the uploaded document's filename, NOT the film's title. "
+            "Refer to the film as `title`."
+        )
+
+    if title_is_provisional:
+        data["title_note"] = (
+            "This title is a provisional placeholder derived from the filename; "
+            "the screenplay has not been broken down yet, so genre and logline "
+            "are unknown. Say so rather than inventing them."
+        )
+
+    return data
 
 
 def get_screenplay_text(max_chars: int = 40000) -> dict:
