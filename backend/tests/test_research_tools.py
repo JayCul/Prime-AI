@@ -141,3 +141,48 @@ def test_saves_a_finding_with_real_sources():
     assert len(rows) == 1
     assert rows[0].sources[0].url == "https://example.gov/permits"
     assert rows[0].suitability_score == 78
+
+
+async def test_cache_hit_still_emits_an_event(monkeypatch):
+    """Regression: a cache hit returned before emitting anything, so
+    cached research was invisible in the activity log. A re-run then
+    showed an agent summarising findings with no research events behind
+    them, which is indistinguishable from fabrication."""
+    import config
+    from orchestration import events as events_mod
+
+    monkeypatch.setattr(config, "PARALLEL_API_KEY", "test-key")
+
+    class Item:
+        url = "https://example.gov/permits"
+        title = "Permits"
+        excerpts = ["Permits take 14 days."]
+        publish_date = None
+
+    class Result:
+        results = [Item()]
+
+    class Client:
+        async def search(self, **kwargs):
+            return Result()
+
+    monkeypatch.setattr(rt, "_client", lambda: Client())
+
+    emitted: list[str] = []
+    real_emit = events_mod.emit
+
+    def spy(project_id, type, message, **kwargs):
+        emitted.append(message)
+        return real_emit(project_id, type, message, **kwargs)
+
+    monkeypatch.setattr(rt.events, "emit", spy)
+
+    await rt.research_topic("Permits", "waterfront permits")
+    emitted.clear()
+
+    second = await rt.research_topic("Permits", "waterfront permits")
+
+    assert second["cached"] is True
+    assert any("cached" in m.lower() for m in emitted), (
+        "a cache hit produced no event, making the research invisible"
+    )

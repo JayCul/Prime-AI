@@ -165,6 +165,56 @@ def _persist_ingest(output: Any) -> None:
         )
 
 
+def _verify_claims_against_state(outputs: dict) -> None:
+    """Cross-checks what agents CLAIMED against what they actually wrote.
+
+    The honesty principle (brief S31) is that a UI claim must correspond
+    to real state. Prompting alone does not guarantee it: observed on a
+    real run, Finance reported "projected to cost $516,560, exceeding the
+    approved budget" while the stored budget was still the untouched
+    seed at $452,700, because it never called build_budget. The UI and
+    the agent then disagreed, silently.
+
+    Rather than trust the instruction, detect the divergence and say so.
+    A visible warning is far better than a confident wrong number.
+    """
+    from domain.models import Budget, ResearchFinding
+
+    repo = get_repo()
+
+    finance = outputs.get("finance")
+    if isinstance(finance, dict):
+        claimed = finance.get("projected_total")
+        budgets = repo.list(repo_mod.BUDGETS, Budget, project_id=PROJECT_ID)
+        current = next((b for b in budgets if not b.superseded), None)
+        stored = current.projected if current else None
+        # Tolerate rounding, not a different answer.
+        if claimed and stored is not None and abs(float(claimed) - float(stored)) > 1.0:
+            events.emit(
+                PROJECT_ID,
+                EventType.TASK_FAILED,
+                f"Finance reported ${float(claimed):,.0f} but the saved budget is "
+                f"${float(stored):,.0f}. The figure was not persisted, so the saved "
+                f"budget is authoritative.",
+                actor=AgentRole.FINANCE,
+                detail={"claimed": claimed, "stored": stored},
+            )
+
+    research = outputs.get("research")
+    if isinstance(research, dict) and not research.get("unavailable"):
+        claimed_sources = research.get("sources_found") or 0
+        saved = repo.count(repo_mod.RESEARCH, PROJECT_ID)
+        if claimed_sources and saved == 0:
+            events.emit(
+                PROJECT_ID,
+                EventType.TASK_FAILED,
+                f"Research reported {claimed_sources} sources but saved no findings, so "
+                f"nothing is citable. Treat the research summary as unverified.",
+                actor=AgentRole.RESEARCH,
+                detail={"claimed_sources": claimed_sources, "saved": saved},
+            )
+
+
 def _reset_all_agents() -> None:
     """No agent may be left showing 'working' after a run ends, however it
     ended. A stuck spinner is a lie about what the system is doing."""
@@ -320,6 +370,8 @@ async def run_objective(
                 _persist_ingest(value)
             role, activity = _NODE_META[node_name]
             _mark_node_complete(role, activity, node_name, value)
+
+        _verify_claims_against_state(outputs)
 
         assessment = outputs.get("director_synthesis") or {}
         plan = outputs.get("director_planner") or {}

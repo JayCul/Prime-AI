@@ -84,6 +84,18 @@ async def research_topic(objective: str, queries: str) -> dict:
     if cache_key in _cache:
         cached = dict(_cache[cache_key])
         cached["cached"] = True
+        # Emit on the cache path too. Returning silently made cached
+        # research completely invisible in the activity log, so a re-run
+        # showed an agent summarising findings with no research events
+        # behind them - indistinguishable from the agent making it up.
+        events.emit(
+            PROJECT_ID,
+            EventType.RESEARCH_COMPLETED,
+            f"Research (cached): {len(cached.get('sources', []))} sources for {objective[:80]}",
+            actor=AgentRole.RESEARCH,
+            tool_name="research_topic",
+            detail={"cached": True, "result_count": cached.get("result_count", 0)},
+        )
         return cached
 
     events.emit(

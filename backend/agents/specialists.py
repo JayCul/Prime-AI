@@ -174,7 +174,10 @@ Concretely:
 3. Call research_topic for each. It returns excerpts and real source URLs.
 4. Reason over the excerpts and save each conclusion with
    save_research_finding, passing back the exact URLs and titles that
-   research_topic returned.
+   research_topic returned. This step is MANDATORY: a finding you do not
+   save does not exist as far as the production is concerned, and nobody
+   can click through to check it. Set sources_found to the number of
+   sources you actually SAVED, not the number you read.
 
 Absolute rules on sourcing:
 
@@ -332,9 +335,17 @@ Concretely:
 2. Build a realistic estimate covering cast, crew, locations, equipment,
    VFX, transport and permits. Base it on the real day rates and the real
    number of shooting days, not on round numbers.
-3. Call build_budget with your line items. The totals are computed from
-   your figures, so give honest per-item amounts and do not try to make
-   them add up to a target.
+3. Call build_budget with your line items. This step is MANDATORY. Any
+   figure you state in your report must come from what build_budget
+   returned, because that call is what actually saves the budget.
+   Reporting a projected total WITHOUT calling build_budget leaves the
+   application showing a different, stale number than the one you quote,
+   which is worse than not answering. The totals are computed from your
+   figures, so give honest per-item amounts rather than making them add
+   up to a target.
+
+   Set projected_total in your report to the value build_budget returned,
+   not to your own arithmetic.
 4. Identify the genuine cost drivers for THIS film: night work, effects,
    water, stunts, permits. Then identify savings that would not damage
    the film.
