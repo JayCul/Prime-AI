@@ -62,12 +62,13 @@ export default function NewAnalysisPage({
     }
   };
 
-  const onUseDemo = async () => {
+  const onRemoveScript = async () => {
     setBusy(true);
     setError(null);
     try {
       await clearScript();
-      setNotice("Reverted to the bundled Project Aurora screenplay.");
+      setChosenFile(null);
+      setNotice("Screenplay removed. Back to the bundled Project Aurora demo.");
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -100,17 +101,41 @@ export default function NewAnalysisPage({
 
         {script?.has_screenplay ? (
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            {/* The loaded file needs a visible, obvious way to remove it.
+                Previously the only route back was a button labelled "Use
+                the demo screenplay instead", which does clear the file but
+                does not read as "remove what I just added". */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                padding: "10px 12px",
+                background: "var(--panel-raised)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+              }}
+            >
               <span className="pill online">
                 <span className="dot" />
-                Your screenplay loaded
+                Loaded
               </span>
               {script.source_name && (
-                <span className="mono" style={{ fontSize: 11.5 }}>{script.source_name}</span>
+                <span className="mono" style={{ fontSize: 12 }}>{script.source_name}</span>
               )}
               <span className="mono" style={{ fontSize: 11, color: "var(--text-dim)" }}>
                 {script.characters.toLocaleString()} characters
               </span>
+              <button
+                className="btn"
+                style={{ marginLeft: "auto", padding: "4px 12px", fontSize: 11.5 }}
+                onClick={onRemoveScript}
+                disabled={busy}
+                title="Remove this screenplay and go back to the demo film"
+              >
+                {busy ? "Removingâ€¦" : "Remove"}
+              </button>
             </div>
             <pre
               style={{
@@ -127,9 +152,6 @@ export default function NewAnalysisPage({
             >
               {script.preview}
             </pre>
-            <button className="btn" style={{ marginTop: 10 }} onClick={onUseDemo} disabled={busy}>
-              Use the demo screenplay instead
-            </button>
           </div>
         ) : (
           <div>
@@ -160,7 +182,7 @@ export default function NewAnalysisPage({
                 }}
                 disabled={busy}
               >
-                {busy && mode === "upload" ? "Reading file…" : "Upload a file"}
+                {busy && mode === "upload" ? "Reading file..." : "Upload a file"}
               </button>
               <button
                 className={`btn${mode === "paste" ? " btn-primary" : ""}`}
@@ -203,6 +225,18 @@ export default function NewAnalysisPage({
                       disabled={busy}
                     >
                       Choose another
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ padding: "3px 10px", fontSize: 11 }}
+                      onClick={() => {
+                        setChosenFile(null);
+                        setError(null);
+                      }}
+                      disabled={busy}
+                      title="Clear the selected file"
+                    >
+                      Clear
                     </button>
                   </div>
                 )}
