@@ -103,6 +103,9 @@ export interface ProjectOverview {
     logline: string;
     total_budget: number;
     target_shoot_days: number;
+    is_demo: boolean;
+    screenplay_source_name: string;
+    screenplay_ingested: boolean;
   };
   counts: {
     scenes: number;

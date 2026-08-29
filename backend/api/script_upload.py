@@ -107,6 +107,24 @@ async def upload_script(file: UploadFile = File(...)) -> dict:
     return _apply_screenplay(text, name)
 
 
+def _readable_title(source_name: str) -> str:
+    """Turns a filename into something presentable for the header.
+
+    "the-last-signal.txt" -> "The Last Signal"
+
+    This is only a PLACEHOLDER. The Script Ingest agent derives the real
+    title from the screenplay's own text during the next analysis and
+    overwrites it. Showing a raw uppercased filename in the meantime made
+    the header look like a bug.
+    """
+    stem = source_name.rsplit(".", 1)[0] if "." in source_name else source_name
+    cleaned = stem.replace("-", " ").replace("_", " ").strip()
+    if not cleaned:
+        return source_name
+    # Preserve deliberate capitalisation; only title-case all-lower input.
+    return cleaned.title() if cleaned.islower() else cleaned
+
+
 def _apply_screenplay(text: str, source_name: str) -> dict:
     """Loads a screenplay into the project, whatever its origin.
 
@@ -130,7 +148,7 @@ def _apply_screenplay(text: str, source_name: str) -> dict:
     project.is_demo = False
     # Placeholders until the Script Ingest agent derives the real values
     # from the screenplay itself. Deliberately not left as "Aurora".
-    project.name = source_name.rsplit(".", 1)[0] or source_name
+    project.name = _readable_title(source_name)
     project.codename = project.name.upper()
     project.genre = ""
     project.logline = ""
