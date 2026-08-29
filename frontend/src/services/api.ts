@@ -150,3 +150,14 @@ export async function resetDemo() {
   if (!res.ok) throw new Error(`reset failed: HTTP ${res.status}`);
   return res.json();
 }
+
+export async function pasteScript(text: string, title = "Pasted screenplay") {
+  const res = await fetch(`${BASE}/api/script/paste`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, title }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.detail || `Paste failed (HTTP ${res.status})`);
+  return body as { uploaded: boolean; filename: string; characters: number; preview: string };
+}

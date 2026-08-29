@@ -281,3 +281,48 @@ def test_uploaded_locations_carry_no_invented_rates(repo):
         }
     )
     assert all(l.day_rate == 0.0 for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID))
+
+
+def test_apply_screenplay_updates_project_and_clears_demo(repo):
+    """Covers the shared path used by BOTH file upload and paste, so the
+    two cannot drift apart."""
+    from api.script_upload import _apply_screenplay
+
+    result = _apply_screenplay("INT. ROOM - DAY\n" * 60, "The Last Signal")
+
+    assert result["uploaded"] is True
+    assert result["filename"] == "The Last Signal"
+
+    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    assert project.name == "The Last Signal"
+    assert project.is_demo is False
+    assert project.total_budget == 0.0
+    assert project.screenplay_source_name == "The Last Signal"
+    assert repo.count(repo_mod.SCENES, PROJECT_ID) == 0
+
+
+def test_a_failure_must_not_leave_the_project_gutted(repo, monkeypatch):
+    """Regression: _apply_screenplay cleared the demo collections BEFORE
+    updating the project, so an exception in the update left the app with
+    no film at all and no way back. Observed for real - a stale variable
+    name raised mid-function and destroyed the seeded data.
+
+    Mutations that can fail must happen while the data is still intact.
+    """
+    from api import script_upload
+
+    def explode(*args, **kwargs):
+        # Fail during the swap itself, which is where the old code
+        # destroyed data irrecoverably.
+        raise RuntimeError("simulated failure while swapping in the screenplay")
+
+    monkeypatch.setattr(repo, "replace_collections_and_put", explode)
+
+    with pytest.raises(RuntimeError):
+        script_upload._apply_screenplay("INT. ROOM - DAY\n" * 60, "Broken")
+
+    monkeypatch.undo()
+    # The film must still be here. The old ordering left scenes at 0.
+    assert repo.count(repo_mod.SCENES, PROJECT_ID) == 47, (
+        "a mid-write failure destroyed the project's scenes"
+    )

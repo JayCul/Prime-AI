@@ -102,6 +102,42 @@ class Repository:
                 (collection, project_id),
             )
 
+    def replace_collections_and_put(
+        self,
+        project_id: str,
+        collections_to_clear: Iterable[str],
+        collection: str,
+        item: BaseModel,
+    ) -> None:
+        """Clears several collections and writes one document ATOMICALLY.
+
+        Exists because doing this as separate calls is genuinely
+        dangerous: loading a new screenplay clears the previous film's
+        data and then updates the project record, and a failure between
+        those two steps left the app with a gutted project and no way
+        back. Observed for real. sqlite3's context manager commits on
+        success and rolls back on exception, so either the whole swap
+        lands or none of it does.
+        """
+        with self._lock, self._connect() as conn:
+            for name in collections_to_clear:
+                conn.execute(
+                    "DELETE FROM documents WHERE collection = ? AND project_id = ?",
+                    (name, project_id),
+                )
+            created_at = getattr(item, "created_at", None)
+            conn.execute(
+                "INSERT OR REPLACE INTO documents "
+                "(collection, id, project_id, body, created_at) VALUES (?,?,?,?,?)",
+                (
+                    collection,
+                    item.id,  # type: ignore[attr-defined]
+                    project_id,
+                    item.model_dump_json(),
+                    created_at.isoformat() if created_at else None,
+                ),
+            )
+
     # --- reads ------------------------------------------------------------
 
     def get(self, collection: str, item_id: str, model: Type[T]) -> Optional[T]:

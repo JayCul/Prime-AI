@@ -123,3 +123,31 @@ def test_search_finds_memory_by_substring(seeded):
 
     hits = seeded.search(repo_mod.MEMORY, MemoryItem, PROJECT_ID, "vehicle")
     assert any("never owned a vehicle" in h.content for h in hits)
+
+
+def test_replace_collections_and_put_really_rolls_back(repo):
+    """Verifies the ATOMICITY claim itself, not a mock of it.
+
+    Forces a failure part-way through the swap by handing it an item
+    whose serialisation raises, and asserts the deletes were rolled back.
+    Without a real transaction the scenes would already be gone.
+    """
+    from domain.models import Project
+
+    repo.put_many(
+        repo_mod.SCENES,
+        [Scene(project_id="p1", number=n, heading=f"SCENE {n}") for n in range(1, 6)],
+    )
+    assert repo.count(repo_mod.SCENES, "p1") == 5
+
+    class Exploding(Project):
+        def model_dump_json(self, *args, **kwargs):  # type: ignore[override]
+            raise RuntimeError("serialisation failed mid-transaction")
+
+    bad = Exploding(id="p1", name="Bad")
+
+    with pytest.raises(RuntimeError):
+        repo.replace_collections_and_put("p1", (repo_mod.SCENES,), repo_mod.PROJECTS, bad)
+
+    # The deletes must have been rolled back with the failed insert.
+    assert repo.count(repo_mod.SCENES, "p1") == 5, "DELETEs were committed despite the failure"

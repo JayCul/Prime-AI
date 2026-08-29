@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { clearScript, getScriptStatus, submitObjective, uploadScript } from "../../services/api";
+import { clearScript, getScriptStatus, pasteScript, submitObjective, uploadScript } from "../../services/api";
 import type { ScriptStatus } from "../../services/api";
 
 const DEFAULT_OBJECTIVE = "Prepare this film for production.";
@@ -14,6 +14,8 @@ export default function NewAnalysisPage({
   const [script, setScript] = useState<ScriptStatus | null>(null);
   const [objective, setObjective] = useState(DEFAULT_OBJECTIVE);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"upload" | "paste">("upload");
+  const [pasted, setPasted] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -37,6 +39,22 @@ export default function NewAnalysisPage({
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const onPaste = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await pasteScript(pasted);
+      setNotice(`Loaded ${result.characters.toLocaleString()} characters.`);
+      setPasted("");
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -110,21 +128,89 @@ export default function NewAnalysisPage({
           <div>
             <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6 }}>
               Upload your screenplay as a <strong>PDF</strong>, <strong>.txt</strong> or{" "}
-              <strong>.fountain</strong> file, or run the analysis against the bundled Project Aurora
-              demo.
+              <strong>.fountain</strong> file, paste it directly, or run the analysis against the
+              bundled Project Aurora demo.
             </p>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".pdf,.txt,.fountain,.md"
-              onChange={(e) => onPick(e.target.files?.[0])}
-              disabled={busy}
-              style={{ fontSize: 12.5, color: "var(--text-muted)" }}
-            />
-            <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
-              Text-based PDFs only. Scanned or image-only PDFs cannot be read and will be rejected
-              rather than analysed as an empty script.
-            </p>
+            <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+              <button
+                className={`btn${mode === "upload" ? " btn-primary" : ""}`}
+                style={{ padding: "6px 14px", fontSize: 12.5 }}
+                onClick={() => setMode("upload")}
+                disabled={busy}
+              >
+                Upload a file
+              </button>
+              <button
+                className={`btn${mode === "paste" ? " btn-primary" : ""}`}
+                style={{ padding: "6px 14px", fontSize: 12.5 }}
+                onClick={() => setMode("paste")}
+                disabled={busy}
+              >
+                Paste text
+              </button>
+            </div>
+
+            {mode === "upload" ? (
+              <>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".pdf,.txt,.fountain,.md"
+                  onChange={(e) => onPick(e.target.files?.[0])}
+                  disabled={busy}
+                  style={{ fontSize: 12.5, color: "var(--text-muted)" }}
+                />
+                <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
+                  Text-based PDFs only. Scanned or image-only PDFs cannot be read and will be rejected
+                  rather than analysed as an empty script.
+                </p>
+              </>
+            ) : (
+              <>
+                <textarea
+                  value={pasted}
+                  onChange={(e) => setPasted(e.target.value)}
+                  disabled={busy}
+                  placeholder={
+                    "INT. RADIO STATION - NIGHT\n\nVERA hunches over a console...\n\nPaste your screenplay here."
+                  }
+                  spellCheck={false}
+                  style={{
+                    width: "100%",
+                    minHeight: 220,
+                    padding: 12,
+                    borderRadius: 8,
+                    border: "1px solid var(--border)",
+                    background: "var(--panel-raised)",
+                    color: "var(--text)",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 12,
+                    lineHeight: 1.6,
+                    resize: "vertical",
+                  }}
+                />
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    marginTop: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <button
+                    className="btn"
+                    onClick={onPaste}
+                    disabled={busy || pasted.trim().length < 400}
+                  >
+                    Load pasted screenplay
+                  </button>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                    {pasted.trim().length.toLocaleString()} / 400 characters minimum
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         )}
 

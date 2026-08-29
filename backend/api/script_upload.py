@@ -16,6 +16,7 @@ import asyncio
 import io
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from pydantic import BaseModel
 
 from api.deps import get_repo
 from domain.enums import AgentRole, EventType
@@ -37,6 +38,31 @@ def _extract_pdf_text(data: bytes) -> str:
 
     reader = PdfReader(io.BytesIO(data))
     return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+
+
+class PastedScript(BaseModel):
+    text: str
+    title: str = "Pasted screenplay"
+
+
+@router.post("/paste")
+async def paste_script(body: PastedScript) -> dict:
+    """Accepts a screenplay pasted directly, as an alternative to
+    uploading a file. Same validation and the same downstream path."""
+    text = (body.text or "").strip()
+    if not text:
+        raise HTTPException(400, "No text was provided.")
+    if len(text) > MAX_BYTES:
+        raise HTTPException(413, "That screenplay is too large to paste; upload it as a file.")
+    if len(text) < MIN_USABLE_CHARS:
+        raise HTTPException(
+            422,
+            f"That looks too short to analyse ({len(text)} characters). "
+            f"Paste at least {MIN_USABLE_CHARS} characters of screenplay.",
+        )
+
+    name = (body.title or "Pasted screenplay").strip() or "Pasted screenplay"
+    return _apply_screenplay(text, name)
 
 
 @router.post("/upload")
@@ -78,39 +104,33 @@ async def upload_script(file: UploadFile = File(...)) -> dict:
     if len(text) < MIN_USABLE_CHARS:
         raise HTTPException(422, "That screenplay looks too short to analyse.")
 
+    return _apply_screenplay(text, name)
+
+
+def _apply_screenplay(text: str, source_name: str) -> dict:
+    """Loads a screenplay into the project, whatever its origin.
+
+    Shared by the file upload and the paste endpoints so the two cannot
+    drift apart: both must clear the demo film's data, or a real script
+    ends up analysed against Aurora's cast and budget.
+    """
     repo = get_repo()
     project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
     if project is None:
         raise HTTPException(404, "project not found")
 
-    # Clear everything that describes the DEMO film. Leaving Aurora's
-    # scenes, cast, budget, locations and constraints in place next to
-    # someone else's screenplay is how the specialists ended up analysing
-    # a real script against the wrong film's production data.
-    for collection in (
-        repo_mod.SCENES,
-        repo_mod.CHARACTERS,
-        repo_mod.LOCATIONS,
-        repo_mod.CAST,
-        repo_mod.CREW,
-        repo_mod.CONSTRAINTS,
-        repo_mod.RISKS,
-        repo_mod.CONTINUITY,
-        repo_mod.BUDGETS,
-        repo_mod.SCHEDULES,
-        repo_mod.RESEARCH,
-        repo_mod.MEMORY,
-        repo_mod.REQUIREMENTS,
-    ):
-        repo.clear_collection(collection, PROJECT_ID)
-
+    # Mutate the project record FIRST, before touching anything
+    # destructive. Ordering matters: an earlier version cleared the demo
+    # collections and then raised while updating the project, which left
+    # the app with no film at all and no way back. Everything that can
+    # fail now happens while the data is still intact.
     project.screenplay_text = text
-    project.screenplay_source_name = name
+    project.screenplay_source_name = source_name
     project.screenplay_ingested = False
     project.is_demo = False
     # Placeholders until the Script Ingest agent derives the real values
     # from the screenplay itself. Deliberately not left as "Aurora".
-    project.name = name.rsplit(".", 1)[0]
+    project.name = source_name.rsplit(".", 1)[0] or source_name
     project.codename = project.name.upper()
     project.genre = ""
     project.logline = ""
@@ -119,20 +139,48 @@ async def upload_script(file: UploadFile = File(...)) -> dict:
     project.total_budget = 0.0
     project.target_shoot_days = 0
     project.principal_photography_start = None
-    repo.put(repo_mod.PROJECTS, project)
+
+    # Clearing the DEMO film's data and saving the new project record must
+    # happen together or not at all. Doing them as separate writes left a
+    # gutted project when the second step failed, with no way back.
+    #
+    # Leaving Aurora's scenes, cast, budget, locations and constraints in
+    # place next to someone else's screenplay is the other failure this
+    # guards against: it is how the specialists once ended up analysing a
+    # real script against the wrong film's production data.
+    repo.replace_collections_and_put(
+        PROJECT_ID,
+        (
+            repo_mod.SCENES,
+            repo_mod.CHARACTERS,
+            repo_mod.LOCATIONS,
+            repo_mod.CAST,
+            repo_mod.CREW,
+            repo_mod.CONSTRAINTS,
+            repo_mod.RISKS,
+            repo_mod.CONTINUITY,
+            repo_mod.BUDGETS,
+            repo_mod.SCHEDULES,
+            repo_mod.RESEARCH,
+            repo_mod.MEMORY,
+            repo_mod.REQUIREMENTS,
+        ),
+        repo_mod.PROJECTS,
+        project,
+    )
 
     events.emit(
         PROJECT_ID,
         EventType.PROJECT_CREATED,
-        f"Screenplay uploaded: {name} ({len(text):,} characters). "
+        f"Screenplay loaded: {source_name} ({len(text):,} characters). "
         "Demo production data cleared; the script will be broken down on the next analysis.",
         actor=AgentRole.STUDIO_DIRECTOR,
-        detail={"filename": name, "characters": len(text)},
+        detail={"filename": source_name, "characters": len(text)},
     )
 
     return {
         "uploaded": True,
-        "filename": name,
+        "filename": source_name,
         "characters": len(text),
         "preview": text[:400],
         "demo_data_cleared": True,
