@@ -5,8 +5,15 @@
 *.key
 service-account*.json
 
-# Local database (recreated from seed on boot)
+# Local database (recreated from seed on boot).
+# Matched by NAME as well as extension: a typo in PRIME_AI_DB_PATH once
+# produced "prime_ai.d", which "*.db" did not cover, and a 65KB SQLite
+# file was committed to a public repository before anyone noticed.
+prime_ai.*
+!prime_ai.py
 *.db
+*.db-journal
+*.db-wal
 *.sqlite
 *.sqlite3
 
