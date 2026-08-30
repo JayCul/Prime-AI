@@ -569,18 +569,27 @@ body {
   gap: 16px;
   min-height: 100%;
 }
+/* Takes exactly the height its content needs, so the dock below can have
+   the rest. Without flex-shrink: 0 a long content block would be
+   compressed to give the dock its minimum. */
 .stack-main {
   display: grid;
   gap: 16px;
+  flex-shrink: 0;
 }
 
 .activity-dock {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  /* Tall enough to be a real feed, capped so it never pushes the
-     content it belongs to off the screen. */
-  height: clamp(200px, 34vh, 340px);
+  /* Absorbs whatever the content above does not use, so on a tall screen
+     the feed reaches down to just above the footer instead of leaving a
+     band of empty canvas. The clamp is a FLOOR rather than a fixed
+     height: once the content above is long enough to scroll, the dock
+     stops growing and holds this, which is still a usable feed.
+     `flex-basis: 0` so the floor comes from min-height alone rather than
+     from the feed's own content length. */
+  flex: 1 1 0;
+  min-height: clamp(200px, 34vh, 340px);
 }
 .activity-dock .panel-title {
   flex-shrink: 0;
@@ -601,7 +610,7 @@ body {
 
 @media (max-width: 720px) {
   .activity-dock {
-    height: clamp(180px, 46vh, 300px);
+    min-height: clamp(180px, 46vh, 300px);
   }
 }
 
@@ -639,6 +648,17 @@ body {
 
 /* Only shown once the rail is a drawer. */
 .menu-btn {
+  display: none;
+}
+
+/* Status pills live in the top bar on desktop and in the drawer on
+   mobile. Exactly one of these is displayed at a time. */
+.topbar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.rail-status {
   display: none;
 }
 
@@ -786,6 +806,26 @@ body {
   .btn-compact .btn-glyph {
     display: block;
   }
+
+  /* The swap. The header keeps the menu, title, project switcher, theme
+     toggle and primary action; status moves to where it can be read. */
+  .topbar-status {
+    display: none;
+  }
+  .rail-status {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 14px 16px 18px;
+    border-top: 1px solid var(--border-soft);
+  }
+  .rail-status .pill {
+    justify-content: flex-start;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
   .page {
     padding: 14px 14px 24px;
   }
@@ -796,10 +836,10 @@ body {
 }
 
 @media (max-width: 620px) {
-  /* Everything the header can lose before it stops being a header. */
-  .topbar-status-label {
-    display: none;
-  }
+  /* Everything the header can lose before it stops being a header.
+     The status pills are not on this list any more: rather than shrink
+     to an unlabelled dot, where "Idle" and "Backend unreachable" look
+     the same, they move into the drawer. */
   .app-footer-sep,
   .app-footer-dim {
     display: none;

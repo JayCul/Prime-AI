@@ -8,6 +8,7 @@ import { PageProgress } from "./components/Loader";
 import { useUnseenSections } from "./hooks/useUnseenSections";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { NavIcon } from "./components/NavIcon";
+import { StatusPills } from "./components/StatusPills";
 import RisksPage from "./features/risks/RisksPage";
 import OverviewPage from "./features/overview/OverviewPage";
 import AgentsPage from "./features/agents/AgentsPage";
@@ -226,6 +227,13 @@ export default function App() {
             );
           })}
         </nav>
+
+        {/* Mobile only: the counterpart to .topbar-status. Sits below the
+            nav so it reads as the studio's current state rather than
+            another destination. */}
+        <div className="rail-status">
+          <StatusPills running={running} backendUp={backendUp} />
+        </div>
       </aside>
 
       <div className="main">
@@ -294,15 +302,11 @@ export default function App() {
                 </svg>
               )}
             </button>
-            {backendUp === false && (
-              <span className="pill failed">
-                <span className="dot" />
-                Backend unreachable
-              </span>
-            )}
-            <span className={`pill ${running ? "working" : "online"}`}>
-              <span className="dot" />
-              <span className="topbar-status-label">{running ? "Agents working" : "Idle"}</span>
+            {/* Desktop only. On mobile these move into the drawer, where
+                there is room for the words that make them mean
+                something. */}
+            <span className="topbar-status">
+              <StatusPills running={running} backendUp={backendUp} />
             </span>
             {/* On a phone these collapse to their icon: the words cost
                 more width than the header can spare, and both actions
