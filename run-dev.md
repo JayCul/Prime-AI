@@ -28,6 +28,12 @@ npm run dev
 
 Vite hot-reloads on save; no restart needed.
 
+The port is pinned with `--strictPort`. Without it Vite silently moves to
+5174 when 5173 is taken, which is how two dev servers ended up running at
+once: one from an earlier session on 5173 and a second on 5174, with
+edits landing in one and the browser pointed at the other. A second
+`npm run dev` now fails with a clear message instead.
+
 ## Checks
 
 ```bash

@@ -27,12 +27,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Permissive for local dev and the hackathon demo (Cloud Run preview URLs
-# aren't known in advance). Tighten to explicit origins for any real
-# deployment.
+# Defaults to permissive, because a deploy preview's hostname is not known
+# in advance and the app sends no cookies or auth headers. Set
+# PRIME_AI_ALLOWED_ORIGINS to a comma-separated list to lock it down.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

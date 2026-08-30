@@ -33,6 +33,9 @@ START -> director_planner
               v
         script_ingest
               |
+              v
+      persist_breakdown          (writes scenes/characters/locations)
+              |
   +-----------+-----------+
   v           v           v
 creative  production  research      (concurrent)
@@ -48,16 +51,25 @@ creative  production  research      (concurrent)
       director_synthesis
 ```
 
-Orchestration uses ADK's graph `Workflow` engine. Three things are
+Orchestration uses ADK's graph `Workflow` engine. Four things are
 load-bearing rather than stylistic, and each was learned by running it:
 
-1. **The JoinNode.** Wiring several nodes straight into one successor
+1. **persist_breakdown is a node.** An `LlmAgent` returns its result
+   through session state, not as a node output event, so the runner could
+   only see the screenplay breakdown once the whole graph had finished and
+   wrote it then. Measured on a real upload: scheduling ran at 07:17:28,
+   finance at 07:17:36, the Director synthesised at 07:17:55, and the
+   scenes were not written until 07:18:06. All three queried an empty
+   database and truthfully reported having no scenes, so an uploaded
+   screenplay could never produce a schedule. Making the write a node puts
+   it where the data dependency actually is.
+2. **The JoinNode.** Wiring several nodes straight into one successor
    makes that successor run once *per inbound edge* - measured, it ran
    twice. That would double Gemini Pro calls and could produce two
    conflicting assessments for one objective.
-2. **Scheduling and Finance are sequential.** Finance costs the schedule,
+3. **Scheduling and Finance are sequential.** Finance costs the schedule,
    so it cannot run alongside the agent producing it.
-3. **Per-node timeouts.** A whole-run ceiling alone is the wrong
+4. **Per-node timeouts.** A whole-run ceiling alone is the wrong
    instrument: when one agent hung it burned 364 of 420 seconds and every
    downstream stage was lost. Bounding each node turns that into a
    degraded result instead of no result.
@@ -79,6 +91,27 @@ This is enforced in several concrete places:
   a zero rate card means it lacks the data and must say so
 - a proposed decision changes nothing until a human approves it, and
   `resolve_decision` is reachable only from the UI
+- when prompting fails anyway, the runner **catches it**: after every run
+  it compares what the agents claimed against what they stored, and posts
+  a visible warning on divergence. It fires in practice, e.g. *"Finance
+  reported $41,800 but the saved budget is $39,600. The figure was not
+  persisted, so the saved budget is authoritative."*
+- the Studio Director is given tools that can observe what it is asked to
+  verify. It once reported "we have no schedule, locations, or cast" with
+  a three-day schedule in the database, because nothing in its toolset
+  could see one
+
+## Projects
+
+Every screenplay you upload becomes its own project, switchable from the
+name in the header. This was not true originally: a single project row was
+overwritten on each upload and the previous film's scenes, characters,
+budget and schedule were deleted to make room, so analysing a second
+screenplay destroyed the first.
+
+The bundled demo (Project Aurora) is a project like any other and survives
+uploads. `POST /api/crisis/reset-demo` restores it without touching films
+you have uploaded.
 
 ## The crisis demo
 
@@ -115,7 +148,77 @@ cp .env.example .env
 npm run dev
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173. The dev script pins that port with
+`--strictPort`, so a second `npm run dev` fails loudly instead of quietly
+starting a duplicate server on 5174 and leaving you editing one while
+looking at the other.
+
+## Deployment
+
+Backend on **Render** (`render.yaml`), frontend on **Netlify**
+(`netlify.toml`). Both files are committed and contain no secrets.
+
+### Backend (Render)
+
+New > Blueprint, point it at this repository, then set the values marked
+`sync: false`:
+
+| Variable | Value |
+|---|---|
+| `GOOGLE_CLOUD_PROJECT` | your GCP project id |
+| `GOOGLE_CREDENTIALS_JSON` | the entire service-account key JSON |
+| `PARALLEL_API_KEY` | from platform.parallel.ai |
+| `PRIME_AI_ALLOWED_ORIGINS` | your Netlify URL, or leave unset to allow any |
+
+Two things that are easy to get wrong:
+
+**Authentication.** Locally, Vertex AI uses `gcloud auth
+application-default login`. A container has no gcloud and no browser, and
+the Google libraries only accept a *file* path via
+`GOOGLE_APPLICATION_CREDENTIALS`. So the key JSON is pasted into
+`GOOGLE_CREDENTIALS_JSON` and `config.py` writes it to disk at import,
+before anything Google-shaped loads. The service account needs the
+**Vertex AI User** role.
+
+**Storage.** Render's filesystem is ephemeral. Without the disk declared
+in `render.yaml`, every deploy and every restart starts from an empty
+database: uploaded screenplays and completed analyses are gone. A disk
+requires a paid instance type. Running free is survivable, since the demo
+film reseeds itself on boot, but uploads will not persist. Drop the `disk`
+block and `PRIME_AI_DB_PATH` together if you go that way.
+
+Also note the free instance **sleeps after inactivity**, so the first
+request after a quiet period takes ~50s to wake. An analysis takes about
+two minutes on top of that, and Render's request timeout does not apply
+because the run is kicked off in the background and progress arrives over
+SSE.
+
+Memory fits: measured locally after several analysis runs, the backend
+holds 88MB resident and 141MB private, against the free tier's 512MB.
+Dependencies install to roughly 120MB on Linux.
+
+### Frontend (Netlify)
+
+Point Netlify at the repository; `netlify.toml` sets the base directory,
+build command and publish path. Set one environment variable:
+
+```
+VITE_BACKEND_URL=https://<your-render-service>.onrender.com
+```
+
+Vite inlines this at **build** time, not run time, so changing it requires
+a redeploy to take effect. The SPA redirect in `netlify.toml` is not
+optional: without it every URL except `/` returns 404 on a hard refresh,
+because Netlify looks for a file at `/budget` and never reaches the
+router.
+
+### Order
+
+Deploy the backend first, take its URL for `VITE_BACKEND_URL`, then deploy
+the frontend and put its URL in `PRIME_AI_ALLOWED_ORIGINS`. Check
+`https://<backend>/health` before debugging the frontend: it reports
+whether Parallel is actually configured, which is the failure most easily
+mistaken for a broken UI.
 
 ## Tests
 
@@ -133,6 +236,27 @@ which actually checks.
 - **Gemini 2.5 Pro / Flash** on Vertex AI, via `google-adk`
 - **Parallel Search API** (`parallel-web`) for research with real citations
 - FastAPI + SSE, React 19 + TypeScript + Vite, SQLite
+- Deployed on Render (backend) and Netlify (frontend)
 - MIT licensed
+
+## Known limitations
+
+Stated plainly rather than discovered by a judge:
+
+- **A node timeout fails the whole run.** Per-node bounds stop one hung
+  agent wedging the studio, but a `NodeTimeoutError` currently propagates
+  and aborts the objective rather than letting synthesis proceed on
+  partial results. Observed once in three runs, on Finance.
+- **Risks accumulate across analyses.** Re-running produces near-duplicate
+  risks ("Cliff Edge Safety" and "Safety for Cliff Edge Scene" from
+  separate runs), so the count overstates distinct problems. Whether a
+  re-run should supersede the previous findings or append to them is an
+  open design question.
+- **Finance still states figures it has not persisted.** The divergence
+  check catches and labels it, so the UI stays truthful, but the agent
+  should call `build_budget` before quoting a total.
+- **Post-production is planning only.** Prime AI plans a shoot, it does
+  not observe one, so there is no capture data and the app says so rather
+  than inventing progress.
 
 See `docs/decisions.md` for the full decision log.

@@ -1,0 +1,65 @@
+# Render blueprint for the Prime AI backend.
+#
+# The frontend is not here: it deploys to Netlify from netlify.toml.
+#
+# Apply with Render's "New > Blueprint" pointed at this repository, then
+# fill in the values marked sync:false in the dashboard. Nothing secret
+# lives in this file.
+
+services:
+  - type: web
+    name: prime-ai-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Render supplies $PORT and expects the process to bind 0.0.0.0.
+    # Binding 127.0.0.1 makes the service look alive while every health
+    # check fails, which is a slow thing to diagnose.
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+
+      # --- Vertex AI ---------------------------------------------------
+      - key: GOOGLE_GENAI_USE_VERTEXAI
+        value: "TRUE"
+      - key: GOOGLE_CLOUD_PROJECT
+        sync: false
+      - key: GOOGLE_CLOUD_LOCATION
+        value: us-central1
+      # Paste the whole service-account key JSON. config.py writes it to
+      # disk at boot so Application Default Credentials can find it; there
+      # is no gcloud in a container to log in with.
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
+
+      # --- Partner integration -----------------------------------------
+      - key: PARALLEL_API_KEY
+        sync: false
+
+      # --- App ----------------------------------------------------------
+      # Absolute, and on the mounted disk below. The default writes beside
+      # the code, and Render's filesystem is ephemeral, so every deploy
+      # and every restart would silently start from an empty database.
+      - key: PRIME_AI_DB_PATH
+        value: /var/data/prime_ai.db
+      # Comma-separated. Set this to the Netlify site once it exists;
+      # leaving it unset allows any origin.
+      - key: PRIME_AI_ALLOWED_ORIGINS
+        sync: false
+      - key: PRIME_AI_RUN_TIMEOUT_SECONDS
+        value: "420"
+
+    # A free instance sleeps after inactivity and loses anything written
+    # to its filesystem. This keeps uploaded screenplays and completed
+    # analyses across restarts. Disks require a paid instance type; drop
+    # this block and PRIME_AI_DB_PATH to run free and accept that the
+    # database resets, which is survivable because the demo film reseeds
+    # itself on boot.
+    disk:
+      name: prime-ai-data
+      mountPath: /var/data
+      sizeGB: 1
