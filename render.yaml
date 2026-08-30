@@ -41,11 +41,17 @@ services:
         sync: false
 
       # --- App ----------------------------------------------------------
-      # Absolute, and on the mounted disk below. The default writes beside
-      # the code, and Render's filesystem is ephemeral, so every deploy
-      # and every restart would silently start from an empty database.
-      - key: PRIME_AI_DB_PATH
-        value: /var/data/prime_ai.db
+      # Postgres connection string. A free Neon database, so this runs
+      # entirely on free tiers: Render's filesystem is ephemeral, and
+      # persisting instead to a mounted disk would have forced a paid
+      # instance type for no other reason.
+      #
+      # Neon calls this the "connection string" on the project dashboard.
+      # Use the POOLED one (the host contains "-pooler"): a free Neon
+      # project allows few direct connections, and the pooled endpoint is
+      # built for short-lived app connections.
+      - key: DATABASE_URL
+        sync: false
       # Comma-separated. Set this to the Netlify site once it exists;
       # leaving it unset allows any origin.
       - key: PRIME_AI_ALLOWED_ORIGINS
@@ -53,13 +59,3 @@ services:
       - key: PRIME_AI_RUN_TIMEOUT_SECONDS
         value: "420"
 
-    # A free instance sleeps after inactivity and loses anything written
-    # to its filesystem. This keeps uploaded screenplays and completed
-    # analyses across restarts. Disks require a paid instance type; drop
-    # this block and PRIME_AI_DB_PATH to run free and accept that the
-    # database resets, which is survivable because the demo film reseeds
-    # itself on boot.
-    disk:
-      name: prime-ai-data
-      mountPath: /var/data
-      sizeGB: 1

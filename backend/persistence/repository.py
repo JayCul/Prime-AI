@@ -11,7 +11,22 @@ The tradeoff, recorded honestly: this gives up SQL-level querying and
 referential integrity in exchange for near-zero mapping code and no
 migrations. If Prime AI ever needed multi-tenant scale or complex
 queries, this is the seam to replace - everything above talks to the
-Repository interface, not to SQLite.
+Repository interface, not to a particular database.
+
+TWO BACKENDS, one table, identical SQL bar the dialect:
+
+  SQLite    a local file. The default, and what every test runs against,
+            so development needs no database server.
+  Postgres  when DATABASE_URL is set. Deployment needs this because a
+            container filesystem is ephemeral: on Render, a SQLite file
+            written beside the code is erased by every deploy and every
+            restart, taking uploaded screenplays and completed analyses
+            with it. The alternative was a paid persistent disk; a free
+            Neon database does the same job and costs nothing.
+
+Postgres is a plain database, not an AI service, so it sits inside the
+hackathon's "non-AI third-party services (hosting, databases,
+frameworks) are permitted" allowance.
 """
 
 from __future__ import annotations
@@ -19,8 +34,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable, Optional, Type, TypeVar
+from typing import Any, Iterable, Iterator, Optional, Type, TypeVar
 
 from pydantic import BaseModel
 
@@ -28,21 +44,82 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class Repository:
-    """SQLite-backed store. Safe for FastAPI's threadpool: a lock guards
-    writes and connections are created per call with a shared file."""
+    """Document store over SQLite or Postgres.
 
-    def __init__(self, db_path: Path):
+    Safe for FastAPI's threadpool: a lock guards writes. SQLite opens a
+    connection per call against a shared file; Postgres uses a pool,
+    because Neon is a network hop away and one TLS handshake per query
+    would dominate a run that issues hundreds of them.
+    """
+
+    def __init__(self, db_path: Optional[Path] = None, dsn: str = ""):
+        if not db_path and not dsn:
+            raise ValueError("Repository needs either a db_path or a dsn")
         self.db_path = db_path
+        self.dsn = dsn
+        self.is_postgres = bool(dsn)
         self._lock = threading.Lock()
+        self._pool = None
+        if self.is_postgres:
+            self._pool = self._make_pool(dsn)
         self._ensure_schema()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, timeout=10)
+    # --- dialect ----------------------------------------------------------
+
+    @staticmethod
+    def _make_pool(dsn: str):
+        from psycopg_pool import ConnectionPool
+        from psycopg.rows import dict_row
+
+        # Small, because a free Neon project caps connections and a single
+        # backend instance does not need many. Opened eagerly so a bad
+        # DATABASE_URL fails at boot rather than on the first request.
+        return ConnectionPool(
+            dsn, min_size=1, max_size=5, kwargs={"row_factory": dict_row}, open=True
+        )
+
+    @property
+    def _ph(self) -> str:
+        """Parameter placeholder for the active dialect."""
+        return "%s" if self.is_postgres else "?"
+
+    def _sql(self, sql: str) -> str:
+        """Templates carry '?'; Postgres wants '%s'."""
+        return sql.replace("?", "%s") if self.is_postgres else sql
+
+    @contextmanager
+    def _conn(self) -> Iterator[Any]:
+        """Yields a connection that commits on success and rolls back on
+        error, for either backend."""
+        if self.is_postgres:
+            with self._pool.connection() as conn:  # type: ignore[union-attr]
+                yield conn  # psycopg commits/rolls back on block exit
+            return
+
+        conn = sqlite3.connect(self.db_path, timeout=10)  # type: ignore[arg-type]
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:  # commits on success, rolls back on exception
+                yield conn
+        finally:
+            conn.close()
+
+    def _upsert_sql(self) -> str:
+        if self.is_postgres:
+            return (
+                "INSERT INTO documents (collection, id, project_id, body, created_at) "
+                "VALUES (%s,%s,%s,%s,%s) "
+                "ON CONFLICT (collection, id) DO UPDATE SET "
+                "project_id = EXCLUDED.project_id, body = EXCLUDED.body, "
+                "created_at = EXCLUDED.created_at"
+            )
+        return (
+            "INSERT OR REPLACE INTO documents "
+            "(collection, id, project_id, body, created_at) VALUES (?,?,?,?,?)"
+        )
 
     def _ensure_schema(self) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._conn() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS documents (
@@ -65,10 +142,9 @@ class Repository:
     def put(self, collection: str, item: BaseModel) -> BaseModel:
         project_id = getattr(item, "project_id", None) or getattr(item, "id", None)
         created_at = getattr(item, "created_at", None)
-        with self._lock, self._connect() as conn:
+        with self._lock, self._conn() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO documents "
-                "(collection, id, project_id, body, created_at) VALUES (?,?,?,?,?)",
+                self._upsert_sql(),
                 (
                     collection,
                     item.id,  # type: ignore[attr-defined]
@@ -84,21 +160,21 @@ class Repository:
             self.put(collection, item)
 
     def delete(self, collection: str, item_id: str) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._conn() as conn:
             conn.execute(
-                "DELETE FROM documents WHERE collection = ? AND id = ?",
+                self._sql("DELETE FROM documents WHERE collection = ? AND id = ?"),
                 (collection, item_id),
             )
 
     def clear_project(self, project_id: str) -> None:
         """Used by Demo Mode reset."""
-        with self._lock, self._connect() as conn:
-            conn.execute("DELETE FROM documents WHERE project_id = ?", (project_id,))
+        with self._lock, self._conn() as conn:
+            conn.execute(self._sql("DELETE FROM documents WHERE project_id = ?"), (project_id,))
 
     def clear_collection(self, collection: str, project_id: str) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, self._conn() as conn:
             conn.execute(
-                "DELETE FROM documents WHERE collection = ? AND project_id = ?",
+                self._sql("DELETE FROM documents WHERE collection = ? AND project_id = ?"),
                 (collection, project_id),
             )
 
@@ -119,16 +195,15 @@ class Repository:
         success and rolls back on exception, so either the whole swap
         lands or none of it does.
         """
-        with self._lock, self._connect() as conn:
+        with self._lock, self._conn() as conn:
             for name in collections_to_clear:
                 conn.execute(
-                    "DELETE FROM documents WHERE collection = ? AND project_id = ?",
+                    self._sql("DELETE FROM documents WHERE collection = ? AND project_id = ?"),
                     (name, project_id),
                 )
             created_at = getattr(item, "created_at", None)
             conn.execute(
-                "INSERT OR REPLACE INTO documents "
-                "(collection, id, project_id, body, created_at) VALUES (?,?,?,?,?)",
+                self._upsert_sql(),
                 (
                     collection,
                     item.id,  # type: ignore[attr-defined]
@@ -141,9 +216,9 @@ class Repository:
     # --- reads ------------------------------------------------------------
 
     def get(self, collection: str, item_id: str, model: Type[T]) -> Optional[T]:
-        with self._connect() as conn:
+        with self._conn() as conn:
             row = conn.execute(
-                "SELECT body FROM documents WHERE collection = ? AND id = ?",
+                self._sql("SELECT body FROM documents WHERE collection = ? AND id = ?"),
                 (collection, item_id),
             ).fetchone()
         return model.model_validate_json(row["body"]) if row else None
@@ -165,8 +240,8 @@ class Repository:
             sql += " LIMIT ?"
             params.append(limit)
 
-        with self._connect() as conn:
-            rows = conn.execute(sql, params).fetchall()
+        with self._conn() as conn:
+            rows = conn.execute(self._sql(sql), params).fetchall()
         return [model.model_validate_json(row["body"]) for row in rows]
 
     def count(self, collection: str, project_id: Optional[str] = None) -> int:
@@ -175,8 +250,8 @@ class Repository:
         if project_id is not None:
             sql += " AND project_id = ?"
             params.append(project_id)
-        with self._connect() as conn:
-            return int(conn.execute(sql, params).fetchone()["n"])
+        with self._conn() as conn:
+            return int(conn.execute(self._sql(sql), params).fetchone()["n"])
 
     def search(
         self,
@@ -189,11 +264,13 @@ class Repository:
         """Substring search over the stored JSON. Crude but genuinely
         useful for the memory-retrieval tool, and honest about what it
         is: no embeddings, no pretence of semantic search."""
-        with self._connect() as conn:
+        with self._conn() as conn:
             rows = conn.execute(
-                "SELECT body FROM documents "
-                "WHERE collection = ? AND project_id = ? AND lower(body) LIKE ? "
-                "ORDER BY created_at DESC LIMIT ?",
+                self._sql(
+                    "SELECT body FROM documents "
+                    "WHERE collection = ? AND project_id = ? AND lower(body) LIKE ? "
+                    "ORDER BY created_at DESC LIMIT ?"
+                ),
                 (collection, project_id, f"%{needle.lower()}%", limit),
             ).fetchall()
         return [model.model_validate_json(row["body"]) for row in rows]

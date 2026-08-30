@@ -73,11 +73,22 @@ PARALLEL_API_KEY = os.environ.get("PARALLEL_API_KEY", "")
 PROJECT_ID = os.environ.get("PRIME_AI_PROJECT_ID", "aurora")
 
 # --- Persistence ----------------------------------------------------------
-# Relative paths resolve inside the backend directory, which is what you
-# want locally. An ABSOLUTE path wins outright (pathlib discards the left
-# operand), which is how a deployment points this at a mounted disk:
-# Render's filesystem is ephemeral, so a database written next to the code
-# is erased by every deploy and every restart.
+# A Postgres DSN (Neon, Supabase, anything) switches the store to Postgres
+# and makes the local SQLite path irrelevant. Set in deployment, unset
+# locally so development needs no database server.
+#
+# Named DATABASE_URL because that is what every Postgres host, Neon
+# included, calls the variable it hands you.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+
+# The SQLite fallback, used only when DATABASE_URL is unset. Relative
+# paths resolve inside the backend directory, which is what you want
+# locally; an absolute path wins outright (pathlib discards the left
+# operand) for anyone who wants the file elsewhere.
+#
+# This is NOT how deployment persists data. A container's filesystem is
+# ephemeral, so a SQLite file there is erased by every restart; set
+# DATABASE_URL instead.
 DB_PATH = BACKEND_ROOT / os.environ.get("PRIME_AI_DB_PATH", "prime_ai.db")
 
 # --- Orchestration --------------------------------------------------------

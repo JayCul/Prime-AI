@@ -177,6 +177,7 @@ New > Blueprint, point it at this repository, then set the values marked
 | `GOOGLE_CLOUD_PROJECT` | your GCP project id |
 | `GOOGLE_CREDENTIALS_JSON` | the entire service-account key JSON |
 | `PARALLEL_API_KEY` | from platform.parallel.ai |
+| `DATABASE_URL` | Neon's **pooled** connection string |
 | `PRIME_AI_ALLOWED_ORIGINS` | your Netlify URL, or leave unset to allow any |
 
 Two things that are easy to get wrong:
@@ -189,12 +190,26 @@ the Google libraries only accept a *file* path via
 before anything Google-shaped loads. The service account needs the
 **Vertex AI User** role.
 
-**Storage.** Render's filesystem is ephemeral. Without the disk declared
-in `render.yaml`, every deploy and every restart starts from an empty
-database: uploaded screenplays and completed analyses are gone. A disk
-requires a paid instance type. Running free is survivable, since the demo
-film reseeds itself on boot, but uploads will not persist. Drop the `disk`
-block and `PRIME_AI_DB_PATH` together if you go that way.
+**Storage.** Render's filesystem is ephemeral, so a SQLite file written
+beside the code is erased by every deploy and every restart, taking
+uploaded screenplays and completed analyses with it. Render's own answer
+is a persistent disk, which forces a paid instance type; a **free Neon
+Postgres** does the same job for nothing, which is why `DATABASE_URL`
+exists.
+
+Create a Neon project, copy the **pooled** connection string (its host
+contains `-pooler`, and a free project allows very few direct
+connections), and set it as `DATABASE_URL`. The schema is created on
+boot; there is nothing to migrate.
+
+Locally, leave `DATABASE_URL` unset and the app uses SQLite, so
+development needs no database server. The store is one small class with
+two dialects, so the two backends cannot drift: see
+`persistence/repository.py`.
+
+A database is not an AI service, so this sits inside the rules'
+allowance for "non-AI third-party services (hosting, databases,
+frameworks)".
 
 Also note the free instance **sleeps after inactivity**, so the first
 request after a quiet period takes ~50s to wake. An analysis takes about

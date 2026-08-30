@@ -7,6 +7,11 @@ google-adk[mcp]>=2.7,<3
 parallel-web>=1.0.1
 
 # API + persistence
+# psycopg is the Postgres driver used when DATABASE_URL is set, so a
+# deployment can persist to a free hosted database instead of a paid
+# disk. A database is not an AI service, so it sits inside the rules'
+# "non-AI third-party services are permitted" allowance.
+psycopg[binary,pool]>=3.2
 fastapi>=0.115
 uvicorn[standard]>=0.32
 sse-starlette>=2.1
