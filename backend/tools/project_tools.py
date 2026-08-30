@@ -29,6 +29,7 @@ from domain.models import (
     ProductionRisk,
     Project,
     Scene,
+    Schedule,
 )
 from orchestration import events
 from persistence import repository as repo_mod
@@ -88,6 +89,52 @@ def get_project() -> dict:
         )
 
     return data
+
+
+def get_production_status() -> dict:
+    """Returns exactly what the production currently HAS, counted from the
+    database. Call this before saying anything is missing.
+
+    Exists because the Studio Director reported "we have no schedule,
+    locations, or cast" in an executive summary while a three-day
+    schedule and two locations were sitting in the database. It had no
+    tool that could see either, and inferred their absence from the
+    project's `target_shoot_days`, which is the APPROVED target and is
+    zero for every uploaded screenplay. Counting the rows removes the
+    inference.
+    """
+    repo = get_repo()
+    project_id = current_project_id()
+
+    schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=project_id)
+    schedule = next((s for s in schedules if not s.superseded), None)
+
+    budgets = repo.list(repo_mod.BUDGETS, Budget, project_id=project_id)
+    budget = next((b for b in budgets if not b.superseded), None)
+
+    return {
+        "scenes": repo.count(repo_mod.SCENES, project_id),
+        "characters": repo.count(repo_mod.CHARACTERS, project_id),
+        "locations": repo.count(repo_mod.LOCATIONS, project_id),
+        "cast_members": repo.count(repo_mod.CAST, project_id),
+        "crew_members": repo.count(repo_mod.CREW, project_id),
+        "has_schedule": schedule is not None,
+        "scheduled_days": len(schedule.days) if schedule else 0,
+        "schedule_version": schedule.version if schedule else None,
+        "has_budget": budget is not None,
+        "projected_cost": budget.projected if budget else None,
+        "approved_budget": budget.total_approved if budget else 0.0,
+        "budget_version": budget.version if budget else None,
+        "research_findings": repo.count(repo_mod.RESEARCH, project_id),
+        "open_continuity_issues": repo.count(repo_mod.CONTINUITY, project_id),
+        "risks": repo.count(repo_mod.RISKS, project_id),
+        "note": (
+            "These are row counts from the database, not estimates. If a number "
+            "here is above zero, that thing EXISTS and you must not report it as "
+            "missing. `approved_budget` of 0 means no budget was approved by a "
+            "human, which is different from having produced no cost estimate."
+        ),
+    }
 
 
 def get_screenplay_text(max_chars: int = 40000) -> dict:

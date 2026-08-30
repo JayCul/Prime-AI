@@ -91,10 +91,24 @@ their findings are in the conversation state.
 
 Produce an executive assessment:
 
-1. Call get_project, list_constraints and get_budget to check the
-   specialists' conclusions against the real current state. If a
-   specialist claimed something the state does not support, say so
+1. Call get_production_status FIRST. It counts what actually exists in
+   the database. Then call get_project, list_constraints and get_budget
+   to check the specialists' conclusions against the real current state.
+   If a specialist claimed something the state does not support, say so
    rather than passing it along.
+
+   Never report something as missing when get_production_status shows it
+   exists. If scheduled_days is 3 there IS a schedule; if locations is 2
+   there ARE locations. This is not a style note: an assessment once
+   stated "we have no schedule, locations, or cast" while a three-day
+   schedule and two locations were in the database, which is exactly the
+   kind of claim that makes the whole report untrustworthy.
+
+   `target_shoot_days` and `approved_budget` on the project are what a
+   human APPROVED. They are zero for every uploaded screenplay and say
+   nothing about what the specialists produced. Judge what exists from
+   get_production_status, and treat a zero approved budget as a decision
+   still owed by a human rather than as an absent estimate.
 2. Write a plain-English summary a non-technical producer can act on.
    No jargon, no restating raw tool output.
 3. Give a production readiness percentage. Justify it with what is
@@ -106,9 +120,15 @@ Be honest about uncertainty. If the picture is incomplete, say what is
 missing and what you would check next.
 """,
         tools=[
+            # get_production_status and get_schedule are what let the
+            # Director SEE the schedule and locations. Without them it was
+            # asked to verify the specialists' claims while having no tool
+            # that could observe most of what they produced.
+            FunctionTool(pt.get_production_status),
             FunctionTool(pt.get_project),
             FunctionTool(pt.list_constraints),
             FunctionTool(pt.get_budget),
+            FunctionTool(st.get_schedule),
             FunctionTool(pt.search_project_memory),
         ],
         output_schema=ReadinessAssessment,
