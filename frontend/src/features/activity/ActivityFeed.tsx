@@ -74,7 +74,20 @@ export default function ActivityFeed({ events, limit = 200 }: { events: AgentEve
                 </span>
               )}
             </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5, marginTop: 2 }}>
+            {/* Capped to a readable measure. The feed used to sit in a
+                380px column; across the full width of a 1440px screen an
+                agent's paragraph ran to roughly 180 characters a line,
+                which is well past the point where the eye loses its
+                place returning to the next one. */}
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--text-muted)",
+                lineHeight: 1.5,
+                marginTop: 2,
+                maxWidth: "88ch",
+              }}
+            >
               {event.message}
             </div>
           </div>

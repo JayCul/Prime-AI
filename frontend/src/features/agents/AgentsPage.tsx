@@ -62,8 +62,8 @@ export default function AgentsPage({ events, agents }: { events: AgentEvent[]; a
   };
 
   return (
-    <div className="grid" style={{ gridTemplateColumns: "1fr 380px", alignItems: "start" }}>
-      <div className="grid" style={{ gap: 16 }}>
+    <div className="stack">
+      <div className="stack-main">
         {director && (
           <div>
             <p className="panel-title">Orchestrator</p>
@@ -100,9 +100,20 @@ export default function AgentsPage({ events, agents }: { events: AgentEvent[]; a
           <div className="grid grid-3">{specialists.map(card)}</div>
         </div>
       </div>
-      <div className="panel" style={{ maxHeight: "calc(100vh - 160px)", display: "flex", flexDirection: "column" }}>
-        <p className="panel-title">Live activity</p>
-        <ActivityFeed events={events} limit={60} />
+      <div className="panel activity-dock">
+        <div className="dock-head">
+          <p className="panel-title" style={{ margin: 0 }}>
+            Live activity
+          </p>
+          {events.length > 0 && (
+            <span className="mono" style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+              {events.length} event{events.length === 1 ? "" : "s"}
+            </span>
+          )}
+        </div>
+        <div className="activity-dock-body">
+          <ActivityFeed events={events} limit={80} />
+        </div>
       </div>
     </div>
   );

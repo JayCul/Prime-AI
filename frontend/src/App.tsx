@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { POLL, cancelObjective, getOverview, getStatus } from "./services/api";
 import type { ProjectOverview } from "./types/domain";
 import { useAgentStream } from "./hooks/useAgentStream";
@@ -7,6 +7,7 @@ import { useTheme } from "./hooks/useTheme";
 import { PageProgress } from "./components/Loader";
 import { useUnseenSections } from "./hooks/useUnseenSections";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { NavIcon } from "./components/NavIcon";
 import RisksPage from "./features/risks/RisksPage";
 import OverviewPage from "./features/overview/OverviewPage";
 import AgentsPage from "./features/agents/AgentsPage";
@@ -72,6 +73,49 @@ export default function App() {
   const location = useLocation();
   const { isUnseen } = useUnseenSections(lastRunId, location.pathname);
 
+  // Desktop: a narrow icon rail. Mobile: an overlay drawer. Two states
+  // rather than one because they are genuinely different behaviours, and
+  // conflating them made the drawer open collapsed.
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("prime-ai.rail-collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const isFirstRender = useRef(true);
+
+  const toggleRail = () => {
+    setRailCollapsed((v) => {
+      try {
+        localStorage.setItem("prime-ai.rail-collapsed", v ? "0" : "1");
+      } catch {
+        /* a remembered preference is a convenience, not a requirement */
+      }
+      return !v;
+    });
+  };
+
+  // Navigating from the drawer should close it, or the destination is
+  // hidden behind the thing you used to get there.
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
+
   const refresh = async () => {
     try {
       setOverview(await getOverview());
@@ -134,14 +178,22 @@ export default function App() {
     path === "/activity" ? events.length : overview?.nav_counts?.[path] ?? 0;
 
   return (
-    <div className="app">
+    <div
+      className={`app${railCollapsed ? " rail-collapsed" : ""}${
+        drawerOpen ? " drawer-open" : ""
+      }`}
+    >
+      {drawerOpen && (
+        <button className="scrim" aria-label="Close navigation" onClick={() => setDrawerOpen(false)} />
+      )}
+
       <aside className="sidebar">
         <div className="brand">
           <svg className="brand-mark" viewBox="0 0 28 28">
             <circle className="ring" cx="14" cy="14" r="12" />
             <circle className="dot" cx="14" cy="14" r="5" />
           </svg>
-          <div>
+          <div className="brand-text">
             <span className="brand-title">Prime AI</span>
             <span className="brand-sub">Orchestrator and specialists</span>
           </div>
@@ -159,8 +211,10 @@ export default function App() {
               <NavLink
                 key={item.to}
                 to={item.to}
+                title={item.label}
                 className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
               >
+                <NavIcon to={item.to} />
                 <span className="nav-label">{item.label}</span>
                 <span className="nav-meta">
                   {isNew && <span className="nav-new">new</span>}
@@ -176,7 +230,29 @@ export default function App() {
 
       <div className="main">
         <header className="topbar">
-          <div>
+          <button
+            className="icon-btn menu-btn"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open navigation"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+
+          <button
+            className="icon-btn rail-toggle"
+            onClick={toggleRail}
+            aria-label={railCollapsed ? "Expand navigation" : "Collapse navigation"}
+            title={railCollapsed ? "Expand navigation" : "Collapse navigation"}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M9 4v16M14.5 9.5L12 12l2.5 2.5" />
+            </svg>
+          </button>
+
+          <div className="topbar-titles">
             <h1>{TITLES[location.pathname] ?? "Prime AI"}</h1>
             <ProjectSwitcher
               label={
@@ -226,7 +302,7 @@ export default function App() {
             )}
             <span className={`pill ${running ? "working" : "online"}`}>
               <span className="dot" />
-              {running ? "Agents working" : "Idle"}
+              <span className="topbar-status-label">{running ? "Agents working" : "Idle"}</span>
             </span>
             {running ? (
               <button className="btn" onClick={onCancel}>

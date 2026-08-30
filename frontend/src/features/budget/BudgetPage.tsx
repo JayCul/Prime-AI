@@ -1,7 +1,7 @@
 import type { ProjectOverview } from "../../types/domain";
 import { Loader } from "../../components/Loader";
+import { money } from "../../lib/format";
 
-const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
 
 export default function BudgetPage({ overview }: { overview: ProjectOverview | null }) {
   // Two genuinely different states that were previously collapsed into

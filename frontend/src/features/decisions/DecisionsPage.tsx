@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader } from "../../components/Loader";
 import { POLL, getDecisions, resolveDecision } from "../../services/api";
 import type { Decision } from "../../services/api";
+import { signedMoney as money } from "../../lib/format";
 
-const money = (n: number) =>
-  `${n >= 0 ? "+" : "-"}$${Math.abs(Math.round(n)).toLocaleString()}`;
 
 const STATUS: Record<string, string> = {
   awaiting_approval: "sev-medium",

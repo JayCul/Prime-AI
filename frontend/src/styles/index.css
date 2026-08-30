@@ -21,6 +21,16 @@
   --border: #dcdce3;
   --border-soft: #e8e8ee;
 
+  /* Three surfaces, one elevation model, identical in both themes:
+     the canvas is recessed, the rail sits above it, and the chrome
+     (top bar and footer, deliberately the same material) frames both.
+     Without this the top bar was simply the canvas colour, so the
+     window read as one undivided sheet and the eye had no anchor for
+     where navigation ended and content began. */
+  --surface-canvas: #eeeef2;
+  --surface-rail: #f7f7f9;
+  --surface-chrome: #ffffff;
+
   --text: #14141a;
   --text-muted: #55555f;
   --text-dim: #83838f;
@@ -51,6 +61,13 @@
   --panel-raised: #16161d;
   --border: #24242e;
   --border-soft: #1c1c24;
+
+  /* Same ordering as light: canvas recessed, rail above it, chrome on
+     top. Kept below --panel so the cards stay the brightest thing on
+     screen and the frame never competes with the data. */
+  --surface-canvas: #08080a;
+  --surface-rail: #0d0d11;
+  --surface-chrome: #121218;
 
   --text: #edecf0;
   --text-muted: #9d9caa;
@@ -114,8 +131,7 @@ body {
   margin: 0;
   /* The page never scrolls; panels scroll internally. */
   overflow: hidden;
-  background: var(--bg);
-  background-image: var(--bg-vignette);
+  background: var(--surface-canvas);
   color: var(--text);
   font-family: var(--font-body);
   font-size: 14px;
@@ -132,15 +148,25 @@ body {
 .app {
   height: 100%;
   display: grid;
-  grid-template-columns: 216px 1fr;
+  grid-template-columns: var(--rail-width, 216px) 1fr;
+  transition: grid-template-columns 0.16s ease;
+}
+.app.rail-collapsed {
+  --rail-width: 60px;
 }
 
 .sidebar {
-  border-right: 1px solid var(--border-soft);
-  background: var(--panel-raised);
+  border-right: 1px solid var(--border);
+  background: var(--surface-rail);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+}
+
+/* The drawer scrim only exists below the mobile breakpoint. */
+.scrim {
+  display: none;
 }
 
 .brand {
@@ -165,12 +191,17 @@ body {
   fill: var(--amber);
 }
 
+.brand-text {
+  min-width: 0;
+}
+
 .brand-title {
   font-family: var(--font-display);
   font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.13em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .brand-sub {
   display: block;
@@ -218,7 +249,18 @@ body {
   font-weight: 500;
 }
 
+.nav-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+.nav-link.active .nav-icon {
+  opacity: 1;
+}
+
 .nav-label {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -285,9 +327,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border);
+  /* Same material as the footer: the two together frame the canvas. */
+  background: var(--surface-chrome);
   gap: 16px;
+  flex-shrink: 0;
+}
+
+/* Takes the slack so the controls stay right-aligned, and carries the
+   min-width:0 that lets a long project name truncate instead of pushing
+   the theme toggle and New analysis button off the edge. */
+.topbar-titles {
+  flex: 1;
+  min-width: 0;
 }
 
 .topbar h1 {
@@ -296,6 +349,9 @@ body {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .topbar .crumb {
   font-size: 11.5px;
@@ -307,6 +363,8 @@ body {
 
 .project-switcher {
   position: relative;
+  min-width: 0;
+  display: flex;
 }
 
 /* Looks like the plain crumb until you notice it responds, so the header
@@ -332,6 +390,15 @@ body {
   background: var(--panel-raised);
   padding-left: 6px;
 }
+/* The project name is arbitrary user text. Without this it wrapped to
+   three lines on a phone and tripled the height of the header. */
+.crumb-button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .crumb-button svg {
   width: 11px;
   height: 11px;
@@ -471,8 +538,9 @@ body {
   justify-content: center;
   gap: 10px;
   padding: 10px 24px;
-  border-top: 1px solid var(--border-soft);
-  background: var(--panel-raised);
+  border-top: 1px solid var(--border);
+  /* Deliberately identical to .topbar. */
+  background: var(--surface-chrome);
   font-size: 11.5px;
   color: var(--text-muted);
   letter-spacing: 0.01em;
@@ -486,6 +554,221 @@ body {
 }
 .app-footer-dim {
   color: var(--text-dim);
+}
+
+/* --- stacked page layout --------------------------------------------- */
+
+/* Overview and Agents were a 1fr/380px split, which forced the activity
+   feed into a narrow column that truncated most messages, and made both
+   pages unusable below tablet width. Stacking them gives the content the
+   full measure and puts the feed in a dock across the bottom, where it
+   reads like a log instead of a squeezed sidebar. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+}
+.stack-main {
+  display: grid;
+  gap: 16px;
+}
+
+.activity-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* Tall enough to be a real feed, capped so it never pushes the
+     content it belongs to off the screen. */
+  height: clamp(200px, 34vh, 340px);
+}
+.activity-dock .panel-title {
+  flex-shrink: 0;
+}
+.activity-dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .activity-dock {
+    height: clamp(180px, 46vh, 300px);
+  }
+}
+
+/* --- rail collapse + mobile drawer ----------------------------------- */
+
+/* Icon buttons in the chrome: the rail toggle and the mobile menu. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.icon-btn:hover {
+  background: var(--panel-raised);
+  color: var(--text);
+  border-color: var(--border-soft);
+}
+.icon-btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Only shown once the rail is a drawer. */
+.menu-btn {
+  display: none;
+}
+
+/* Collapsed rail: icons would need a full icon set the app does not
+   have, so it keeps initials and hides the rest. The nav stays usable
+   and the labels come back on hover via the title attribute. */
+.rail-collapsed .brand-text,
+.rail-collapsed .nav-section,
+.rail-collapsed .nav-label {
+  display: none;
+}
+.rail-collapsed .brand {
+  justify-content: center;
+  padding: 18px 0 16px;
+}
+.rail-collapsed .nav-link {
+  position: relative;
+  justify-content: center;
+  padding: 10px 0;
+  gap: 0;
+  margin: 0 8px;
+}
+.rail-collapsed .nav-icon {
+  width: 18px;
+  height: 18px;
+}
+/* The count survives the collapse, pinned to the icon's corner: it is
+   the reason to glance at the rail at all. Laid over the icon rather
+   than beside it, because 60px has no room for both in a row. */
+.rail-collapsed .nav-meta {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  gap: 0;
+}
+.rail-collapsed .nav-new {
+  display: none;
+}
+.rail-collapsed .nav-badge {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 9px;
+  line-height: 1.5;
+  border: 1px solid var(--surface-rail);
+}
+.rail-collapsed .rail-toggle {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 900px) {
+  /* Below this the two-column shell stops paying for itself: the rail
+     becomes an overlay so content keeps the full width. */
+  .app {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.18s ease;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.28);
+  }
+  .app.drawer-open .sidebar {
+    transform: translateX(0);
+  }
+  /* The desktop collapse must not follow the rail into the drawer. */
+  .app.rail-collapsed .brand-text,
+  .app.rail-collapsed .nav-section,
+  .app.rail-collapsed .nav-label {
+    display: revert;
+  }
+  .app.rail-collapsed .nav-link {
+    justify-content: space-between;
+    padding: 7px 10px;
+    gap: 8px;
+  }
+
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(0, 0, 0, 0.45);
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .menu-btn {
+    display: inline-flex;
+  }
+  .rail-toggle {
+    display: none;
+  }
+
+  .topbar {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+  .topbar h1 {
+    font-size: 14px;
+  }
+  .page {
+    padding: 14px 14px 24px;
+  }
+  .app-footer {
+    padding: 9px 14px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 620px) {
+  /* Everything the header can lose before it stops being a header. */
+  .topbar-status-label {
+    display: none;
+  }
+  .app-footer-sep,
+  .app-footer-dim {
+    display: none;
+  }
+  .project-menu {
+    min-width: 0;
+    width: calc(100vw - 28px);
+    max-width: none;
+  }
 }
 
 /* --- primitives ----------------------------------------------------- */
@@ -517,10 +800,21 @@ body {
 .grid-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-@media (max-width: 1100px) {
+/* A ladder rather than a cliff: three across, then two, then one. The
+   old rule dropped straight from three to one at 1100px, which left a
+   tablet showing a single column down the middle of a wide screen. */
+@media (max-width: 1040px) {
+  .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
   .grid-3,
   .grid-2 {
     grid-template-columns: 1fr;
+  }
+  .grid {
+    gap: 12px;
   }
 }
 

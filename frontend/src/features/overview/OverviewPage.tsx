@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 import type { AgentEvent, ProjectOverview } from "../../types/domain";
 import { Loader } from "../../components/Loader";
 import ActivityFeed from "../activity/ActivityFeed";
+import { money } from "../../lib/format";
 
-const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
 
 function Chevron() {
   return (
@@ -79,10 +79,11 @@ export default function OverviewPage({
 
   const { project, counts, budget, budget_derived } = overview;
   const utilization = budget_derived ? Math.round(budget_derived.utilization * 100) : 0;
+  const overspend = (budget_derived?.contingency ?? 0) < 0;
 
   return (
-    <div className="grid" style={{ gridTemplateColumns: "1fr 380px", alignItems: "start" }}>
-      <div className="grid" style={{ gap: 16 }}>
+    <div className="stack">
+      <div className="stack-main">
         <div className="panel">
           <p className="panel-title">{project.codename}</p>
           <p style={{ margin: "0 0 16px", color: "var(--text-muted)", lineHeight: 1.65, maxWidth: 620 }}>
@@ -132,19 +133,34 @@ export default function OverviewPage({
             tone={counts.active_risks > 2 ? "danger" : undefined}
             cta="See each risk and its mitigation"
           />
+          {/* A negative contingency is an overrun, not headroom. Labelling
+              it "remaining headroom" while showing a minus sign asked the
+              reader to reconcile two contradictory things. */}
           <StatLink
             to="/budget"
-            label="Contingency"
-            value={budget_derived ? money(budget_derived.contingency) : "-"}
-            sub="remaining headroom"
+            label={overspend ? "Over budget by" : "Contingency"}
+            value={budget_derived ? money(Math.abs(budget_derived.contingency)) : "-"}
+            tone={overspend ? "danger" : undefined}
+            sub={overspend ? "beyond what is approved" : "remaining headroom"}
             cta="See what is driving cost"
           />
         </div>
       </div>
 
-      <div className="panel" style={{ maxHeight: "calc(100vh - 160px)", display: "flex", flexDirection: "column" }}>
-        <p className="panel-title">Agent activity</p>
-        <ActivityFeed events={events} limit={40} />
+      <div className="panel activity-dock">
+        <div className="dock-head">
+          <p className="panel-title" style={{ margin: 0 }}>
+            Agent activity
+          </p>
+          {events.length > 0 && (
+            <span className="mono" style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+              {events.length} event{events.length === 1 ? "" : "s"}
+            </span>
+          )}
+        </div>
+        <div className="activity-dock-body">
+          <ActivityFeed events={events} limit={60} />
+        </div>
       </div>
     </div>
   );

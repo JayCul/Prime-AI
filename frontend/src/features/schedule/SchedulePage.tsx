@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader } from "../../components/Loader";
 import { POLL, getSchedule } from "../../services/api";
+import { money } from "../../lib/format";
 
 
 interface Day {
@@ -20,7 +21,6 @@ interface ScheduleData {
   total_estimated_cost?: number;
 }
 
-const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
 
 export default function SchedulePage() {
   const [data, setData] = useState<ScheduleData | null>(null);
