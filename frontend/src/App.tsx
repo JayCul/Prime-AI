@@ -304,13 +304,44 @@ export default function App() {
               <span className="dot" />
               <span className="topbar-status-label">{running ? "Agents working" : "Idle"}</span>
             </span>
+            {/* On a phone these collapse to their icon: the words cost
+                more width than the header can spare, and both actions
+                are unambiguous as a glyph. The label stays in the
+                accessible name so the control is still announced. */}
             {running ? (
-              <button className="btn" onClick={onCancel}>
-                Cancel run
+              <button className="btn btn-compact" onClick={onCancel} aria-label="Cancel run">
+                <svg
+                  className="btn-glyph"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M7 7l10 10M17 7L7 17" />
+                </svg>
+                <span className="btn-label">Cancel run</span>
               </button>
             ) : (
-              <NavLink to="/new" className="btn btn-primary" style={{ textDecoration: "none" }}>
-                New analysis
+              <NavLink
+                to="/new"
+                className="btn btn-primary btn-compact"
+                style={{ textDecoration: "none" }}
+                aria-label="New analysis"
+              >
+                <svg
+                  className="btn-glyph"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5.5v13M5.5 12h13" />
+                </svg>
+                <span className="btn-label">New analysis</span>
               </NavLink>
             )}
           </div>

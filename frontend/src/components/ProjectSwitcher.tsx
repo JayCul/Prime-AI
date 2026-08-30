@@ -23,7 +23,9 @@ export function ProjectSwitcher({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [menuTop, setMenuTop] = useState<number | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   const load = useCallback(() => {
     getProjects()
@@ -34,6 +36,28 @@ export function ProjectSwitcher({
   useEffect(() => {
     load();
   }, [load, label]);
+
+  /**
+   * On a phone the menu is pinned to the viewport rather than to the
+   * trigger, because the trigger sits partway across the header: an
+   * absolutely positioned menu wide enough to be readable ran off the
+   * right edge of the screen. Anchoring it to both viewport edges makes
+   * overflow impossible, and the top is measured from the trigger so it
+   * does not depend on the header's height staying what it is today.
+   */
+  useEffect(() => {
+    if (!open) {
+      setMenuTop(null);
+      return;
+    }
+    const measure = () => {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (rect) setMenuTop(Math.round(rect.bottom + 8));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open]);
 
   // Close on outside click and on Escape, so the menu never strands the
   // user with no obvious way out.
@@ -80,6 +104,7 @@ export function ProjectSwitcher({
   return (
     <div className="project-switcher" ref={boxRef}>
       <button
+        ref={buttonRef}
         className={`crumb crumb-button${open ? " open" : ""}`}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
@@ -100,7 +125,11 @@ export function ProjectSwitcher({
       </button>
 
       {open && (
-        <div className="project-menu" role="listbox">
+        <div
+          className="project-menu"
+          role="listbox"
+          style={menuTop === null ? undefined : ({ "--menu-top": `${menuTop}px` } as React.CSSProperties)}
+        >
           <div className="project-menu-head">Projects</div>
           {list.map((project) => (
             <button

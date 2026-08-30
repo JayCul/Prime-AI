@@ -642,6 +642,22 @@ body {
   display: none;
 }
 
+/* A button that trades its label for a glyph on small screens. The
+   glyph is absent on desktop rather than merely hidden, so it never
+   adds width next to the text. */
+.btn-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn-glyph {
+  display: none;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
 /* Collapsed rail: icons would need a full icon set the app does not
    have, so it keeps initials and hides the rest. The nav stays usable
    and the labels come back on hover via the title attribute. */
@@ -739,12 +755,36 @@ body {
     display: none;
   }
 
+  /* Roomier than the desktop bar, not tighter: on a phone this row is
+     the only chrome on screen and everything in it is a touch target,
+     so it needs air rather than compression. */
   .topbar {
-    padding: 10px 14px;
-    gap: 10px;
+    padding: 12px 16px;
+    gap: 14px;
+    min-height: 60px;
+  }
+  .topbar > div:last-child {
+    gap: 12px;
   }
   .topbar h1 {
     font-size: 14px;
+  }
+  /* 40px is the smallest comfortable touch target. */
+  .icon-btn,
+  .theme-toggle {
+    width: 40px;
+    height: 40px;
+  }
+  .btn-compact {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+  .btn-compact .btn-label {
+    display: none;
+  }
+  .btn-compact .btn-glyph {
+    display: block;
   }
   .page {
     padding: 14px 14px 24px;
@@ -764,10 +804,23 @@ body {
   .app-footer-dim {
     display: none;
   }
+}
+
+/* Pinned to the viewport, not to the trigger. The trigger sits partway
+   across the header, so an absolutely positioned menu wide enough to
+   read ran off the right edge of the screen. `--menu-top` is measured
+   from the trigger when the menu opens, so this does not break if the
+   header's height changes. */
+@media (max-width: 760px) {
   .project-menu {
+    position: fixed;
+    top: var(--menu-top, 64px);
+    left: 12px;
+    right: 12px;
     min-width: 0;
-    width: calc(100vw - 28px);
+    width: auto;
     max-width: none;
+    max-height: calc(100vh - var(--menu-top, 64px) - 16px);
   }
 }
 
