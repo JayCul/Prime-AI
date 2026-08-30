@@ -31,11 +31,33 @@ export function useAgentStream() {
     }
   }, []);
 
+  /**
+   * Drops the accumulated timeline and reloads it for whichever film is
+   * now in focus.
+   *
+   * Needed because this hook appends and never forgets, which is right
+   * within one project and wrong across a switch: the activity panel kept
+   * showing the previous film's events under the new film's name. The
+   * `seen` set has to be cleared too, or the refetched events are all
+   * discarded as duplicates and the panel stays empty.
+   */
+  const resetEvents = useCallback(async () => {
+    seen.current.clear();
+    setEvents([]);
+    try {
+      const fresh = await getEvents();
+      seen.current = new Set(fresh.map((e) => e.id));
+      setEvents(fresh.slice(-MAX_EVENTS));
+    } catch {
+      /* the panel shows its own empty state */
+    }
+  }, []);
+
   useEffect(() => {
     getEvents().then(push).catch(() => undefined);
     const unsubscribe = subscribeToEvents((event) => push([event]));
     return unsubscribe;
   }, [push]);
 
-  return { events, agents, refreshAgents };
+  return { events, agents, refreshAgents, resetEvents };
 }

@@ -8,6 +8,7 @@ as they happen.
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 import asyncio
 import json
 
@@ -19,7 +20,6 @@ from api.deps import get_repo
 from domain.models import AnalysisRun, Project
 from orchestration import events, runner
 from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
 
 router = APIRouter(prefix="/api", tags=["agents"])
 
@@ -37,7 +37,7 @@ async def submit_objective(body: ObjectiveRequest) -> dict:
 
     # Label the run by what it actually analysed, so history distinguishes
     # an uploaded screenplay from the bundled demo.
-    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = get_repo().get(repo_mod.PROJECTS, current_project_id(), Project)
     has_upload = bool(project and project.screenplay_text)
     source_label = "Uploaded screenplay" if has_upload else "Project Aurora (demo)"
 
@@ -57,7 +57,7 @@ async def cancel_objective() -> dict:
 @router.get("/runs")
 async def list_runs(limit: int = 25) -> list[dict]:
     """Analysis history, newest first."""
-    runs = get_repo().list(repo_mod.RUNS, AnalysisRun, project_id=PROJECT_ID)
+    runs = get_repo().list(repo_mod.RUNS, AnalysisRun, project_id=current_project_id())
     runs.sort(key=lambda r: r.started_at, reverse=True)
     return [r.model_dump(mode="json") for r in runs[:limit]]
 
@@ -66,7 +66,7 @@ async def list_runs(limit: int = 25) -> list[dict]:
 async def list_events(limit: int = 200) -> list[dict]:
     """Persisted timeline, for page loads and for recovering anything a
     live subscriber missed."""
-    return [e.model_dump(mode="json") for e in events.recent(PROJECT_ID, limit)]
+    return [e.model_dump(mode="json") for e in events.recent(current_project_id(), limit)]
 
 
 @router.get("/stream")
@@ -78,7 +78,7 @@ async def stream():
         try:
             # Replay recent history first so a client connecting mid-run
             # sees the whole story, not just the tail.
-            for event in events.recent(PROJECT_ID, 50):
+            for event in events.recent(current_project_id(), 50):
                 yield {"event": "agent", "data": event.model_dump_json()}
 
             while True:
@@ -104,7 +104,7 @@ async def status() -> dict:
     counts, which also move when a human edits something.
     """
     repo = get_repo()
-    runs = repo.list(repo_mod.RUNS, AnalysisRun, project_id=PROJECT_ID)
+    runs = repo.list(repo_mod.RUNS, AnalysisRun, project_id=current_project_id())
     finished = [r for r in runs if r.finished_at is not None]
     finished.sort(key=lambda r: r.finished_at)  # type: ignore[arg-type,return-value]
     return {

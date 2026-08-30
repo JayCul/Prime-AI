@@ -11,6 +11,7 @@ import pytest
 
 from domain.enums import EventType
 from orchestration import runner as runner_mod
+from persistence.active_project import current_project_id
 from persistence import repository as repo_mod
 from tools.schedule_tools import build_budget
 
@@ -31,11 +32,11 @@ def test_a_budget_figure_with_no_saved_budget_is_flagged(repo):
     one thing that raised no warning."""
     # The seed ships a budget, so remove it to reach the state an
     # uploaded screenplay is actually in: no budget row at all.
-    repo.clear_collection(repo_mod.BUDGETS, runner_mod.PROJECT_ID)
+    repo.clear_collection(repo_mod.BUDGETS, current_project_id())
 
     runner_mod._verify_claims_against_state({"finance": {"projected_total": 41000}})
 
-    warnings = _warnings(repo, runner_mod.PROJECT_ID)
+    warnings = _warnings(repo, current_project_id())
     assert warnings, "claiming a budget while saving none must be flagged"
     assert "never saved a budget" in warnings[0].message
     assert "41,000" in warnings[0].message
@@ -48,7 +49,7 @@ def test_a_budget_figure_that_disagrees_with_storage_is_flagged(repo):
     )
     runner_mod._verify_claims_against_state({"finance": {"projected_total": 516560}})
 
-    warnings = _warnings(repo, runner_mod.PROJECT_ID)
+    warnings = _warnings(repo, current_project_id())
     assert warnings
     assert "saved budget is" in warnings[0].message
 
@@ -62,12 +63,12 @@ def test_a_budget_figure_matching_storage_is_not_flagged(repo):
     )
     runner_mod._verify_claims_against_state({"finance": {"projected_total": 100000}})
 
-    assert not _warnings(repo, runner_mod.PROJECT_ID)
+    assert not _warnings(repo, current_project_id())
 
 
 def test_research_claiming_sources_it_never_saved_is_flagged(repo):
     runner_mod._verify_claims_against_state({"research": {"sources_found": 10}})
 
-    warnings = _warnings(repo, runner_mod.PROJECT_ID)
+    warnings = _warnings(repo, current_project_id())
     assert warnings
     assert "nothing is citable" in warnings[0].message

@@ -12,6 +12,7 @@ Activity panel reflect genuine work rather than an animation.
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 from typing import Any, Optional
 
 import config
@@ -32,7 +33,6 @@ from domain.models import (
 from orchestration import events
 from persistence import repository as repo_mod
 
-PROJECT_ID = config.PROJECT_ID  # single source of truth lives in config
 
 
 # --- reads ----------------------------------------------------------------
@@ -46,7 +46,7 @@ def get_project() -> dict:
     is the name of the uploaded document, which is often unrelated to the
     film's actual title.
     """
-    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = get_repo().get(repo_mod.PROJECTS, current_project_id(), Project)
     if project is None:
         return {"error": "project not found"}
 
@@ -100,7 +100,7 @@ def get_screenplay_text(max_chars: int = 40000) -> dict:
     Args:
         max_chars: truncate beyond this many characters.
     """
-    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = get_repo().get(repo_mod.PROJECTS, current_project_id(), Project)
     text = project.screenplay_text if project else ""
     if not text:
         return {"has_screenplay": False, "text": "", "truncated": False}
@@ -116,14 +116,14 @@ def list_scenes(limit: int = 60) -> list[dict]:
     """Returns every scene with its heading, location, characters, props,
     complexity and dependencies. Use this before reasoning about the
     screenplay rather than guessing scene content."""
-    scenes = get_repo().list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)
+    scenes = get_repo().list(repo_mod.SCENES, Scene, project_id=current_project_id())
     scenes.sort(key=lambda s: s.number)
     return [s.model_dump(mode="json") for s in scenes[:limit]]
 
 
 def get_scene(scene_number: int) -> dict:
     """Returns one scene in full by its number."""
-    scenes = get_repo().list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)
+    scenes = get_repo().list(repo_mod.SCENES, Scene, project_id=current_project_id())
     for scene in scenes:
         if scene.number == scene_number:
             return scene.model_dump(mode="json")
@@ -134,35 +134,35 @@ def list_characters() -> list[dict]:
     """Returns the cast of characters and, importantly, the facts already
     established about each one. Check these before asserting anything new
     about a character."""
-    rows = get_repo().list(repo_mod.CHARACTERS, Character, project_id=PROJECT_ID)
+    rows = get_repo().list(repo_mod.CHARACTERS, Character, project_id=current_project_id())
     return [r.model_dump(mode="json") for r in rows]
 
 
 def list_locations() -> list[dict]:
     """Returns filming locations with day rates, permit requirements and
     availability windows."""
-    rows = get_repo().list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID)
+    rows = get_repo().list(repo_mod.LOCATIONS, Location, project_id=current_project_id())
     return [r.model_dump(mode="json") for r in rows]
 
 
 def list_cast() -> list[dict]:
     """Returns cast members, their rates, and the dates they are
     unavailable."""
-    rows = get_repo().list(repo_mod.CAST, CastMember, project_id=PROJECT_ID)
+    rows = get_repo().list(repo_mod.CAST, CastMember, project_id=current_project_id())
     return [r.model_dump(mode="json") for r in rows]
 
 
 def list_constraints() -> list[dict]:
     """Returns active production constraints (actor availability, location
     holds, permits, weather)."""
-    rows = get_repo().list(repo_mod.CONSTRAINTS, ProductionConstraint, project_id=PROJECT_ID)
+    rows = get_repo().list(repo_mod.CONSTRAINTS, ProductionConstraint, project_id=current_project_id())
     return [r.model_dump(mode="json") for r in rows if r.active]
 
 
 def get_budget() -> dict:
     """Returns the current budget with its line items, projection and
     remaining contingency."""
-    budgets = get_repo().list(repo_mod.BUDGETS, Budget, project_id=PROJECT_ID)
+    budgets = get_repo().list(repo_mod.BUDGETS, Budget, project_id=current_project_id())
     current = next((b for b in budgets if not b.superseded), None)
     if current is None:
         return {"error": "no budget"}
@@ -175,7 +175,7 @@ def get_budget() -> dict:
 def list_continuity_issues() -> list[dict]:
     """Returns continuity issues already recorded. Check this before
     creating one so the same contradiction is not reported twice."""
-    rows = get_repo().list(repo_mod.CONTINUITY, ContinuityIssue, project_id=PROJECT_ID)
+    rows = get_repo().list(repo_mod.CONTINUITY, ContinuityIssue, project_id=current_project_id())
     return [r.model_dump(mode="json") for r in rows]
 
 
@@ -183,7 +183,7 @@ def search_project_memory(query: str) -> list[dict]:
     """Searches shared project memory for previously established facts,
     constraints and decisions. Prefer this over assuming; it is how
     agents inherit what other agents already discovered."""
-    rows = get_repo().search(repo_mod.MEMORY, MemoryItem, PROJECT_ID, query)
+    rows = get_repo().search(repo_mod.MEMORY, MemoryItem, current_project_id(), query)
     return [r.model_dump(mode="json") for r in rows]
 
 
@@ -206,7 +206,7 @@ def save_memory(key: str, content: str, kind: str = "agent_output", tags: str = 
         memory_kind = MemoryKind.AGENT_OUTPUT
 
     item = MemoryItem(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         kind=memory_kind,
         key=key,
         content=content,
@@ -214,7 +214,7 @@ def save_memory(key: str, content: str, kind: str = "agent_output", tags: str = 
     )
     get_repo().put(repo_mod.MEMORY, item)
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.MEMORY_UPDATED,
         f"Stored: {content[:110]}",
         tool_name="save_memory",
@@ -242,7 +242,7 @@ def create_continuity_issue(
         severity: low, medium, high or critical.
     """
     issue = ContinuityIssue(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         scene_number=scene_number,
         title=title,
         established=established,
@@ -252,7 +252,7 @@ def create_continuity_issue(
     )
     get_repo().put(repo_mod.CONTINUITY, issue)
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.CONTINUITY_ALERT_CREATED,
         f"Continuity issue: {title}",
         actor=AgentRole.CONTINUITY,
@@ -265,7 +265,7 @@ def create_continuity_issue(
 def create_risk(title: str, description: str, severity: str = "medium", mitigation: str = "") -> dict:
     """Records a production risk with a concrete mitigation."""
     risk = ProductionRisk(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         title=title,
         description=description,
         severity=_severity(severity),
@@ -273,7 +273,7 @@ def create_risk(title: str, description: str, severity: str = "medium", mitigati
     )
     get_repo().put(repo_mod.RISKS, risk)
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.TASK_COMPLETED,
         f"Risk raised: {title}",
         tool_name="create_risk",
@@ -301,7 +301,7 @@ def update_scene_analysis(
         weather_sensitive: whether weather could block the shoot.
     """
     repo = get_repo()
-    scenes = repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)
+    scenes = repo.list(repo_mod.SCENES, Scene, project_id=current_project_id())
     scene = next((s for s in scenes if s.number == scene_number), None)
     if scene is None:
         return {"error": f"no scene numbered {scene_number}"}

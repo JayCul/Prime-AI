@@ -15,6 +15,7 @@ Two properties matter here:
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -23,7 +24,6 @@ from domain.enums import AgentRole, DecisionStatus, EventType
 from domain.models import Approval, Decision
 from orchestration import events
 from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
 
 
 def _now() -> datetime:
@@ -68,7 +68,7 @@ def propose_decision(
             continue
 
     decision = Decision(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         title=title,
         summary=summary,
         evidence=[line.strip() for line in evidence.splitlines() if line.strip()],
@@ -83,9 +83,9 @@ def propose_decision(
     repo.put(repo_mod.DECISIONS, decision)
 
     if requires_human_approval:
-        repo.put(repo_mod.APPROVALS, Approval(project_id=PROJECT_ID, decision_id=decision.id))
+        repo.put(repo_mod.APPROVALS, Approval(project_id=current_project_id(), decision_id=decision.id))
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.APPROVAL_REQUIRED,
             f"Approval required: {title}",
             actor=AgentRole.STUDIO_DIRECTOR,
@@ -106,7 +106,7 @@ def propose_decision(
 
 def list_decisions(only_pending: bool = False) -> list[dict]:
     """Returns decisions, optionally only those awaiting human approval."""
-    rows = get_repo().list(repo_mod.DECISIONS, Decision, project_id=PROJECT_ID)
+    rows = get_repo().list(repo_mod.DECISIONS, Decision, project_id=current_project_id())
     if only_pending:
         rows = [d for d in rows if d.status == DecisionStatus.AWAITING_APPROVAL]
     return [d.model_dump(mode="json") for d in rows]
@@ -126,17 +126,17 @@ def resolve_decision(decision_id: str, approved: bool, note: str = "") -> dict:
     decision.status = DecisionStatus.APPROVED if approved else DecisionStatus.REJECTED
     repo.put(repo_mod.DECISIONS, decision)
 
-    approvals = repo.list(repo_mod.APPROVALS, Approval, project_id=PROJECT_ID)
+    approvals = repo.list(repo_mod.APPROVALS, Approval, project_id=current_project_id())
     approval = next((a for a in approvals if a.decision_id == decision_id), None)
     if approval is None:
-        approval = Approval(project_id=PROJECT_ID, decision_id=decision_id)
+        approval = Approval(project_id=current_project_id(), decision_id=decision_id)
     approval.approved = approved
     approval.decided_at = _now()
     approval.note = note
     repo.put(repo_mod.APPROVALS, approval)
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.APPROVAL_GRANTED if approved else EventType.APPROVAL_REJECTED,
         f"{'Approved' if approved else 'Rejected'}: {decision.title}",
         actor=AgentRole.STUDIO_DIRECTOR,

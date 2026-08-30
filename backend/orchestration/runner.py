@@ -7,6 +7,7 @@ Activity timeline and the live panel show meaningful production language
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 import asyncio
 import time
 from datetime import datetime, timezone
@@ -22,7 +23,6 @@ from domain.models import AgentInfo, AnalysisRun, Objective
 from orchestration import events
 from orchestration.workflow import build_production_workflow
 from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
 
 APP_NAME = "prime_ai"
 USER_ID = "producer"
@@ -122,14 +122,14 @@ def _mark_node_complete(role: AgentRole, activity: str, node_name: str, output: 
     repo = get_repo()
     _set_agent_status(role, AgentStatus.ONLINE, activity)
 
-    agents = repo.list(repo_mod.AGENTS, AgentInfo, project_id=PROJECT_ID)
+    agents = repo.list(repo_mod.AGENTS, AgentInfo, project_id=current_project_id())
     agent = next((a for a in agents if a.role == role), None)
     if agent:
         agent.tasks_completed += 1
         repo.put(repo_mod.AGENTS, agent)
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         _completion_event_type(node_name),
         _completion_message(node_name, output),
         actor=role,
@@ -151,14 +151,14 @@ def _persist_ingest(output: Any) -> None:
     if not isinstance(output, dict):
         return
 
-    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = get_repo().get(repo_mod.PROJECTS, current_project_id(), Project)
     if project is None or project.is_demo or project.screenplay_ingested:
         return
 
     result = persist_breakdown(output)
     if not result.get("persisted"):
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.TASK_FAILED,
             f"Could not break down the screenplay: {result.get('error')}",
             actor=AgentRole.CREATIVE,
@@ -185,7 +185,7 @@ def _verify_claims_against_state(outputs: dict) -> None:
     finance = outputs.get("finance")
     if isinstance(finance, dict):
         claimed = finance.get("projected_total")
-        budgets = repo.list(repo_mod.BUDGETS, Budget, project_id=PROJECT_ID)
+        budgets = repo.list(repo_mod.BUDGETS, Budget, project_id=current_project_id())
         current = next((b for b in budgets if not b.superseded), None)
         stored = current.projected if current else None
         if claimed:
@@ -199,7 +199,7 @@ def _verify_claims_against_state(outputs: dict) -> None:
                 # budget has been drafted" while the Budget page was
                 # empty.
                 events.emit(
-                    PROJECT_ID,
+                    current_project_id(),
                     EventType.TASK_FAILED,
                     f"Finance reported ${float(claimed):,.0f} but never saved a budget, "
                     f"so no figure is backed by stored line items. Treat it as an "
@@ -210,7 +210,7 @@ def _verify_claims_against_state(outputs: dict) -> None:
             # Tolerate rounding, not a different answer.
             elif abs(float(claimed) - float(stored)) > 1.0:
                 events.emit(
-                    PROJECT_ID,
+                    current_project_id(),
                     EventType.TASK_FAILED,
                     f"Finance reported ${float(claimed):,.0f} but the saved budget is "
                     f"${float(stored):,.0f}. The figure was not persisted, so the saved "
@@ -222,10 +222,10 @@ def _verify_claims_against_state(outputs: dict) -> None:
     research = outputs.get("research")
     if isinstance(research, dict) and not research.get("unavailable"):
         claimed_sources = research.get("sources_found") or 0
-        saved = repo.count(repo_mod.RESEARCH, PROJECT_ID)
+        saved = repo.count(repo_mod.RESEARCH, current_project_id())
         if claimed_sources and saved == 0:
             events.emit(
-                PROJECT_ID,
+                current_project_id(),
                 EventType.TASK_FAILED,
                 f"Research reported {claimed_sources} sources but saved no findings, so "
                 f"nothing is citable. Treat the research summary as unverified.",
@@ -238,7 +238,7 @@ def _reset_all_agents() -> None:
     """No agent may be left showing 'working' after a run ends, however it
     ended. A stuck spinner is a lie about what the system is doing."""
     repo = get_repo()
-    for agent in repo.list(repo_mod.AGENTS, AgentInfo, project_id=PROJECT_ID):
+    for agent in repo.list(repo_mod.AGENTS, AgentInfo, project_id=current_project_id()):
         if agent.status == AgentStatus.WORKING:
             agent.status = AgentStatus.ONLINE
             repo.put(repo_mod.AGENTS, agent)
@@ -256,7 +256,7 @@ def _node_name(event: Any) -> Optional[str]:
 
 def _set_agent_status(role: AgentRole, status: AgentStatus, last_action: str = "") -> None:
     repo = get_repo()
-    agents = repo.list(repo_mod.AGENTS, AgentInfo, project_id=PROJECT_ID)
+    agents = repo.list(repo_mod.AGENTS, AgentInfo, project_id=current_project_id())
     agent = next((a for a in agents if a.role == role), None)
     if agent is None:
         return
@@ -294,16 +294,16 @@ async def run_objective(
 
     repo = get_repo()
     run = AnalysisRun(
-        project_id=PROJECT_ID, objective_text=objective_text, source_label=source_label
+        project_id=current_project_id(), objective_text=objective_text, source_label=source_label
     )
     repo.put(repo_mod.RUNS, run)
     _current_run_id = run.id
 
-    objective = Objective(project_id=PROJECT_ID, text=objective_text, status=TaskStatus.RUNNING)
+    objective = Objective(project_id=current_project_id(), text=objective_text, status=TaskStatus.RUNNING)
     repo.put(repo_mod.OBJECTIVES, objective)
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.OBJECTIVE_RECEIVED,
         f"Studio Director received objective: {objective_text}",
         actor=AgentRole.STUDIO_DIRECTOR,
@@ -354,7 +354,7 @@ async def run_objective(
                     seen_started.add(name)
                     _set_agent_status(role, AgentStatus.WORKING, activity)
                     events.emit(
-                        PROJECT_ID,
+                        current_project_id(),
                         EventType.TASK_STARTED,
                         f"{role.value.replace('_', ' ').title()}: {activity}",
                         actor=role,
@@ -375,7 +375,7 @@ async def run_objective(
             await asyncio.wait_for(_consume(), timeout=RUN_TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             events.emit(
-                PROJECT_ID,
+                current_project_id(),
                 EventType.TASK_FAILED,
                 f"Run exceeded {int(RUN_TIMEOUT_SECONDS)}s and was stopped. Partial results kept.",
                 actor=AgentRole.STUDIO_DIRECTOR,
@@ -431,7 +431,7 @@ async def run_objective(
             run.blocking_issues = [str(i) for i in issues if isinstance(i, (str, int))]
         repo.put(repo_mod.RUNS, run)
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.OBJECTIVE_COMPLETED,
             "Studio Director completed the objective.",
             actor=AgentRole.STUDIO_DIRECTOR,
@@ -448,7 +448,7 @@ async def run_objective(
         objective.status = TaskStatus.FAILED
         repo.put(repo_mod.OBJECTIVES, objective)
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.TASK_FAILED,
             "Run cancelled by user.",
             actor=AgentRole.STUDIO_DIRECTOR,
@@ -463,7 +463,7 @@ async def run_objective(
         objective.status = TaskStatus.FAILED
         repo.put(repo_mod.OBJECTIVES, objective)
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.TASK_FAILED,
             f"Objective failed: {exc}",
             actor=AgentRole.STUDIO_DIRECTOR,

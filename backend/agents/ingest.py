@@ -14,6 +14,7 @@ through a screenplay.
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 from google.adk import Agent
 from google.adk.tools import FunctionTool
 from pydantic import BaseModel, Field
@@ -25,7 +26,6 @@ from domain.models import Character, Location, Project, Scene
 from orchestration import events
 from persistence import repository as repo_mod
 from tools import project_tools as pt
-from tools.project_tools import PROJECT_ID
 
 
 class IngestedScene(BaseModel):
@@ -167,7 +167,7 @@ def persist_breakdown(breakdown: dict) -> dict:
     atomically instead of through 40 fallible tool calls.
     """
     repo = get_repo()
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = repo.get(repo_mod.PROJECTS, current_project_id(), Project)
     if project is None:
         return {"persisted": False, "error": "project not found"}
 
@@ -178,14 +178,14 @@ def persist_breakdown(breakdown: dict) -> dict:
 
     # Replace rather than merge: this is a different film from whatever
     # was loaded before.
-    repo.clear_collection(repo_mod.SCENES, PROJECT_ID)
-    repo.clear_collection(repo_mod.CHARACTERS, PROJECT_ID)
-    repo.clear_collection(repo_mod.LOCATIONS, PROJECT_ID)
+    repo.clear_collection(repo_mod.SCENES, current_project_id())
+    repo.clear_collection(repo_mod.CHARACTERS, current_project_id())
+    repo.clear_collection(repo_mod.LOCATIONS, current_project_id())
 
     name_to_id: dict[str, str] = {}
     for character in parsed.characters:
         row = Character(
-            project_id=PROJECT_ID,
+            project_id=current_project_id(),
             name=character.name,
             description=character.description,
             established_facts=character.established_facts,
@@ -202,7 +202,7 @@ def persist_breakdown(breakdown: dict) -> dict:
         if not key or key in location_to_id:
             continue
         row = Location(
-            project_id=PROJECT_ID,
+            project_id=current_project_id(),
             name=loc.name.strip(),
             description=loc.description,
             # Rates are unknown for an uploaded script; left at zero
@@ -220,7 +220,7 @@ def persist_breakdown(breakdown: dict) -> dict:
             key = name.lower()
             if not name or key in location_to_id:
                 continue
-            row = Location(project_id=PROJECT_ID, name=name, day_rate=0.0)
+            row = Location(project_id=current_project_id(), name=name, day_rate=0.0)
             repo.put(repo_mod.LOCATIONS, row)
             location_to_id[key] = row.id
 
@@ -232,7 +232,7 @@ def persist_breakdown(breakdown: dict) -> dict:
         repo.put(
             repo_mod.SCENES,
             Scene(
-                project_id=PROJECT_ID,
+                project_id=current_project_id(),
                 number=scene.number,
                 heading=scene.heading,
                 synopsis=scene.synopsis,
@@ -268,7 +268,7 @@ def persist_breakdown(breakdown: dict) -> dict:
     repo.put(repo_mod.PROJECTS, project)
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.SCREENPLAY_ANALYZED,
         f"Script broken down: {len(parsed.scenes)} scenes, {len(parsed.characters)} characters, "
         f"{len(location_to_id)} locations from '{title or project.name}'.",

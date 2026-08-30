@@ -13,6 +13,7 @@ from api.deps import get_repo
 from domain.enums import DecisionStatus
 from domain.models import (
     AgentInfo,
+    AnalysisRun,
     Budget,
     CastMember,
     Character,
@@ -27,9 +28,28 @@ from domain.models import (
     Scene,
     Schedule,
 )
-from persistence import repository as repo_mod
+from persistence import active_project, repository as repo_mod
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+
+ACTIVE = "active"
+
+
+def _resolve(project_id: str) -> str:
+    """Maps the sentinel "active" onto whichever film is in focus.
+
+    The frontend asks for /api/projects/active/... rather than naming a
+    specific id, so switching projects needs no change to any request the
+    UI makes, and a stale id can never outlive a switch.
+    """
+    return active_project.current_project_id() if project_id == ACTIVE else project_id
+
+
+def _negated_iso(value: str) -> tuple:
+    """Sort key that reverses an ISO timestamp without reversing the
+    other keys it is combined with."""
+    return tuple(-ord(c) for c in value)
 
 
 def _needs(scene: Scene, *keywords: str) -> bool:
@@ -67,8 +87,69 @@ def _post_production_load(repo, project_id: str, scenes: list[Scene]) -> int:
     return unscheduled + post_work + unresolved
 
 
+@router.get("")
+async def list_projects() -> dict:
+    """Every film the studio holds, newest first, with the active one
+    marked.
+
+    Declared BEFORE the /{project_id} route: FastAPI matches in
+    declaration order, so a literal path registered after a catch-all
+    parameter would never be reached.
+    """
+    repo = get_repo()
+    projects = repo.list(repo_mod.PROJECTS, Project)
+    active = active_project.current_project_id()
+
+    rows = []
+    for project in projects:
+        runs = repo.list(repo_mod.RUNS, AnalysisRun, project_id=project.id)
+        finished = [r for r in runs if r.finished_at is not None]
+        rows.append(
+            {
+                "id": project.id,
+                "name": project.name,
+                "codename": project.codename,
+                "genre": project.genre,
+                "is_demo": project.is_demo,
+                "is_active": project.id == active,
+                "screenplay_ingested": project.screenplay_ingested,
+                "source_file": project.screenplay_source_name,
+                "created_at": project.created_at.isoformat(),
+                "scenes": repo.count(repo_mod.SCENES, project.id),
+                "analyses": len(finished),
+            }
+        )
+
+    # Your own films first and newest first within that, demo last: the
+    # bundled demo is the thing you look at least once you have your own.
+    rows.sort(key=lambda r: (r["is_demo"], _negated_iso(r["created_at"])))
+    return {"active_project_id": active, "projects": rows}
+
+
+@router.post("/{project_id}/activate")
+async def activate_project(project_id: str) -> dict:
+    """Switches which film the studio is working on."""
+    repo = get_repo()
+    project = repo.get(repo_mod.PROJECTS, project_id, Project)
+    if project is None:
+        raise HTTPException(404, f"unknown project {project_id}")
+
+    from orchestration import runner
+
+    # Switching mid-run would leave the running agents writing into one
+    # project while the UI reads another.
+    if runner.is_running():
+        raise HTTPException(
+            409, "An analysis is running. Wait for it to finish, or cancel it, before switching."
+        )
+
+    active_project.set_current_project_id(project_id)
+    return {"activated": True, "project_id": project_id, "name": project.name}
+
+
 @router.get("/{project_id}")
 async def get_project(project_id: str) -> dict:
+    project_id = _resolve(project_id)
     repo = get_repo()
     project = repo.get(repo_mod.PROJECTS, project_id, Project)
     if project is None:
@@ -134,66 +215,77 @@ async def get_project(project_id: str) -> dict:
 
 @router.get("/{project_id}/scenes")
 async def list_scenes(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     scenes = get_repo().list(repo_mod.SCENES, Scene, project_id=project_id)
     return [s.model_dump(mode="json") for s in sorted(scenes, key=lambda s: s.number)]
 
 
 @router.get("/{project_id}/characters")
 async def list_characters(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.CHARACTERS, Character, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/locations")
 async def list_locations(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.LOCATIONS, Location, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/cast")
 async def list_cast(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.CAST, CastMember, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/crew")
 async def list_crew(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.CREW, CrewMember, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/constraints")
 async def list_constraints(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.CONSTRAINTS, ProductionConstraint, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/risks")
 async def list_risks(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.RISKS, ProductionRisk, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/continuity")
 async def list_continuity(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.CONTINUITY, ContinuityIssue, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/research")
 async def list_research(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.RESEARCH, ResearchFinding, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/decisions")
 async def list_decisions(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.DECISIONS, Decision, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
 
 @router.get("/{project_id}/agents")
 async def list_agents(project_id: str) -> list[dict]:
+    project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.AGENTS, AgentInfo, project_id=project_id)
     return [r.model_dump(mode="json") for r in rows]
 
@@ -202,6 +294,7 @@ async def list_agents(project_id: str) -> list[dict]:
 async def get_schedule(project_id: str) -> dict:
     """The current shooting schedule with its days resolved to readable
     location and scene detail."""
+    project_id = _resolve(project_id)
     repo = get_repo()
     schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=project_id)
     current = next((s for s in schedules if not s.superseded), None)
@@ -248,6 +341,7 @@ async def post_production(project_id: str) -> dict:
       - which continuity issues are still unresolved and would follow the
         film into the edit
     """
+    project_id = _resolve(project_id)
     repo = get_repo()
     scenes = repo.list(repo_mod.SCENES, Scene, project_id=project_id)
     if not scenes:

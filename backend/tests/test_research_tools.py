@@ -6,6 +6,7 @@ fabricates a plausible URL is worse than one that says it could not check,
 so the failure paths get the most coverage here.
 """
 
+from persistence.active_project import current_project_id
 import sys
 from pathlib import Path
 
@@ -137,7 +138,7 @@ def test_saves_a_finding_with_real_sources():
     )
     assert result["saved"] is True
 
-    rows = get_repo().list(repo_mod.RESEARCH, ResearchFinding, project_id=rt.PROJECT_ID)
+    rows = get_repo().list(repo_mod.RESEARCH, ResearchFinding, project_id=current_project_id())
     assert len(rows) == 1
     assert rows[0].sources[0].url == "https://example.gov/permits"
     assert rows[0].suitability_score == 78

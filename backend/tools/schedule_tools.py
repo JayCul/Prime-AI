@@ -9,6 +9,7 @@ agent supplies structure and judgement, and Python supplies the sums.
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 from datetime import date, timedelta
 from typing import Optional
 
@@ -26,13 +27,12 @@ from domain.models import (
 )
 from orchestration import events
 from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
 
 
 def get_schedule() -> dict:
     """Returns the current shooting schedule, or an empty one if none has
     been built yet."""
-    schedules = get_repo().list(repo_mod.SCHEDULES, Schedule, project_id=PROJECT_ID)
+    schedules = get_repo().list(repo_mod.SCHEDULES, Schedule, project_id=current_project_id())
     current = next((s for s in schedules if not s.superseded), None)
     if current is None:
         return {"exists": False, "days": []}
@@ -56,10 +56,10 @@ def build_schedule(day_plan: str, rationale: str = "") -> dict:
         rationale: why this ordering, in two or three sentences.
     """
     repo = get_repo()
-    scenes = {s.number: s for s in repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)}
-    locations = {l.id: l for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID)}
-    cast = repo.list(repo_mod.CAST, CastMember, project_id=PROJECT_ID)
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    scenes = {s.number: s for s in repo.list(repo_mod.SCENES, Scene, project_id=current_project_id())}
+    locations = {l.id: l for l in repo.list(repo_mod.LOCATIONS, Location, project_id=current_project_id())}
+    cast = repo.list(repo_mod.CAST, CastMember, project_id=current_project_id())
+    project = repo.get(repo_mod.PROJECTS, current_project_id(), Project)
 
     start = (project.principal_photography_start if project else None) or date.today()
 
@@ -115,7 +115,7 @@ def build_schedule(day_plan: str, rationale: str = "") -> dict:
 
         days.append(
             ScheduleDay(
-                project_id=PROJECT_ID,
+                project_id=current_project_id(),
                 day_number=day_number,
                 shoot_date=start + timedelta(days=day_number - 1),
                 location_id=location_id,
@@ -130,14 +130,14 @@ def build_schedule(day_plan: str, rationale: str = "") -> dict:
 
     days.sort(key=lambda d: d.day_number)
 
-    existing = repo.list(repo_mod.SCHEDULES, Schedule, project_id=PROJECT_ID)
+    existing = repo.list(repo_mod.SCHEDULES, Schedule, project_id=current_project_id())
     for old in existing:
         if not old.superseded:
             old.superseded = True
             repo.put(repo_mod.SCHEDULES, old)
 
     schedule = Schedule(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         version=len(existing) + 1,
         days=days,
         rationale=rationale,
@@ -145,7 +145,7 @@ def build_schedule(day_plan: str, rationale: str = "") -> dict:
     repo.put(repo_mod.SCHEDULES, schedule)
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.SCHEDULE_GENERATED,
         f"Schedule v{schedule.version}: {len(days)} shooting days, "
         f"{sum(len(d.scene_numbers) for d in days)} scenes.",
@@ -173,8 +173,8 @@ def check_schedule_conflicts() -> dict:
     if not schedule_data.get("exists"):
         return {"checked": False, "error": "no schedule to check"}
 
-    cast = {c.id: c for c in repo.list(repo_mod.CAST, CastMember, project_id=PROJECT_ID)}
-    locations = {l.id: l for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID)}
+    cast = {c.id: c for c in repo.list(repo_mod.CAST, CastMember, project_id=current_project_id())}
+    locations = {l.id: l for l in repo.list(repo_mod.LOCATIONS, Location, project_id=current_project_id())}
 
     conflicts: list[dict] = []
     for day in schedule_data["days"]:
@@ -232,8 +232,8 @@ def build_budget(line_items: str, total_approved: Optional[float] = None, notes:
         notes: assumptions behind the estimate.
     """
     repo = get_repo()
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
-    existing = repo.list(repo_mod.BUDGETS, Budget, project_id=PROJECT_ID)
+    project = repo.get(repo_mod.PROJECTS, current_project_id(), Project)
+    existing = repo.list(repo_mod.BUDGETS, Budget, project_id=current_project_id())
 
     ceiling = total_approved
     if ceiling is None:
@@ -241,7 +241,7 @@ def build_budget(line_items: str, total_approved: Optional[float] = None, notes:
         ceiling = current.total_approved if current else (project.total_budget if project else 0.0)
 
     budget = Budget(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         version=len(existing) + 1,
         total_approved=float(ceiling or 0.0),
         notes=notes,
@@ -284,7 +284,7 @@ def build_budget(line_items: str, total_approved: Optional[float] = None, notes:
     repo.put(repo_mod.BUDGETS, budget)
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.BUDGET_UPDATED,
         f"Budget v{budget.version}: ${budget.projected:,.0f} projected against "
         f"${budget.total_approved:,.0f} approved.",

@@ -12,6 +12,7 @@ already uses, so it invalidates real work rather than being a hypothetical.
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException
@@ -21,7 +22,6 @@ from domain.enums import AgentRole, ConstraintKind, EventType, Severity
 from domain.models import CastMember, Location, ProductionConstraint, Schedule
 from orchestration import events
 from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
 
 router = APIRouter(prefix="/api/crisis", tags=["crisis"])
 
@@ -29,14 +29,14 @@ CRISIS_CONSTRAINT_IDS = ("crisis_actor", "crisis_location", "crisis_weather")
 
 
 def _current_schedule(repo) -> Schedule | None:
-    schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=PROJECT_ID)
+    schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=current_project_id())
     return next((s for s in schedules if not s.superseded), None)
 
 
 @router.get("/status")
 async def crisis_status() -> dict:
     repo = get_repo()
-    constraints = repo.list(repo_mod.CONSTRAINTS, ProductionConstraint, project_id=PROJECT_ID)
+    constraints = repo.list(repo_mod.CONSTRAINTS, ProductionConstraint, project_id=current_project_id())
     active = [c for c in constraints if c.id in CRISIS_CONSTRAINT_IDS and c.active]
     schedule = _current_schedule(repo)
     return {
@@ -65,8 +65,8 @@ async def simulate_crisis() -> dict:
     target = schedule.days[min(len(schedule.days) - 1, max(0, len(schedule.days) // 2))]
     target_date = target.shoot_date or (date.today() + timedelta(days=target.day_number))
 
-    cast = repo.list(repo_mod.CAST, CastMember, project_id=PROJECT_ID)
-    locations = {l.id: l for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID)}
+    cast = repo.list(repo_mod.CAST, CastMember, project_id=current_project_id())
+    locations = {l.id: l for l in repo.list(repo_mod.LOCATIONS, Location, project_id=current_project_id())}
 
     # 1. The lead actor scheduled that day becomes unavailable.
     lead = None
@@ -85,7 +85,7 @@ async def simulate_crisis() -> dict:
             repo_mod.CONSTRAINTS,
             ProductionConstraint(
                 id="crisis_actor",
-                project_id=PROJECT_ID,
+                project_id=current_project_id(),
                 kind=ConstraintKind.ACTOR_AVAILABILITY,
                 description=f"{lead.actor_name} is no longer available on {target_date.isoformat()} "
                 f"(shooting day {target.day_number}).",
@@ -109,7 +109,7 @@ async def simulate_crisis() -> dict:
             repo_mod.CONSTRAINTS,
             ProductionConstraint(
                 id="crisis_location",
-                project_id=PROJECT_ID,
+                project_id=current_project_id(),
                 kind=ConstraintKind.LOCATION_AVAILABILITY,
                 description=f"{location.name} is released to another production from "
                 f"{target_date.isoformat()}; it is only held through "
@@ -130,7 +130,7 @@ async def simulate_crisis() -> dict:
         repo_mod.CONSTRAINTS,
         ProductionConstraint(
             id="crisis_weather",
-            project_id=PROJECT_ID,
+            project_id=current_project_id(),
             kind=ConstraintKind.WEATHER,
             description=f"Severe weather forecast for {target_date.isoformat()}, affecting exterior "
             f"work scheduled that day.",
@@ -142,7 +142,7 @@ async def simulate_crisis() -> dict:
     disruptions.append(f"Severe weather forecast for day {target.day_number}")
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.PRODUCTION_DISRUPTION,
         "Production disruption detected: " + "; ".join(disruptions) + ".",
         actor=AgentRole.STUDIO_DIRECTOR,
@@ -177,19 +177,24 @@ async def reset_demo() -> dict:
     first one left behind, which is the fastest way to make a live
     demonstration behave differently from the rehearsal.
     """
+    import config
+    from persistence import active_project
     from persistence.seed_aurora import seed
 
     repo = get_repo()
-    # clear_project removes everything for this project, including runs,
-    # events, decisions, schedules and budgets, then the seed rebuilds the
-    # film from scratch.
-    repo.clear_project(PROJECT_ID)
+
+    # Reset the DEMO, not whatever happens to be in focus. This cleared
+    # current_project_id(), which after an upload is the user's own film,
+    # so resetting the demo would have deleted their screenplay, scenes
+    # and analyses instead of Aurora's.
+    repo.clear_project(config.PROJECT_ID)
     seed(repo, force=True)
+    active_project.clear()
 
     events.emit(
-        PROJECT_ID,
+        config.PROJECT_ID,
         EventType.PROJECT_CREATED,
         "Demo reset: Project Aurora restored to its initial state.",
         actor=AgentRole.STUDIO_DIRECTOR,
     )
-    return {"reset": True, "project": "Project Aurora"}
+    return {"reset": True, "project": "Project Aurora", "uploaded_projects_kept": True}

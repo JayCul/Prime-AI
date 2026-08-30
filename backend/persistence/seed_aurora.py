@@ -67,6 +67,7 @@ from domain.models import (
     Project,
     Scene,
 )
+from persistence.agent_roster import seed_agents
 from persistence import repository as repo_mod
 from persistence.repository import Repository
 
@@ -538,26 +539,8 @@ def seed(repo: Repository, *, force: bool = False) -> Project:
         ],
     )
 
-    repo.put_many(
-        repo_mod.AGENTS,
-        [
-            AgentInfo(
-                id=f"agent_{role.value}",
-                project_id=PROJECT_ID,
-                role=role,
-                display_name=name,
-                status=AgentStatus.ONLINE,
-            )
-            for role, name in [
-                (AgentRole.STUDIO_DIRECTOR, "Studio Director"),
-                (AgentRole.CREATIVE, "Creative Agent"),
-                (AgentRole.PRODUCTION, "Production Agent"),
-                (AgentRole.RESEARCH, "Research Agent"),
-                (AgentRole.CONTINUITY, "Continuity Agent"),
-                (AgentRole.SCHEDULING, "Scheduling Agent"),
-                (AgentRole.FINANCE, "Finance Agent"),
-            ]
-        ],
-    )
+    # Shared with new uploaded projects so both get the same roster, with
+    # project-scoped ids that cannot collide across films.
+    seed_agents(repo, PROJECT_ID)
 
     return project

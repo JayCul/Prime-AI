@@ -2,8 +2,12 @@ import type { AgentEvent, AgentInfo, ContinuityIssue, ProductionRisk, ProjectOve
 
 const BASE = import.meta.env.VITE_BACKEND_URL || "http://localhost:8100";
 
-/** Single-project demo. Centralised so it appears exactly once. */
-const PROJECT = "aurora";
+/** A sentinel the backend resolves to whichever film is in focus.
+ *
+ *  Every project-scoped request goes through it, so switching projects
+ *  changes nothing about the requests the UI makes and no component can
+ *  hold a stale id that outlives a switch. */
+const PROJECT = "active";
 
 /** Poll intervals, in one place rather than scattered as magic numbers
  *  across components that each picked their own. */
@@ -27,6 +31,33 @@ export const getRisks = () => getJson<ProductionRisk[]>(`/api/projects/${PROJECT
 export const getEvents = () => getJson<AgentEvent[]>(`/api/events?limit=200`);
 export const getStatus = () =>
   getJson<{ objective_running: boolean; last_completed_run_id: string | null }>(`/api/status`);
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  codename: string;
+  genre: string;
+  is_demo: boolean;
+  is_active: boolean;
+  screenplay_ingested: boolean;
+  source_file: string;
+  created_at: string;
+  scenes: number;
+  analyses: number;
+}
+
+export const getProjects = () =>
+  getJson<{ active_project_id: string; projects: ProjectSummary[] }>(`/api/projects`);
+
+export async function activateProject(projectId: string) {
+  const res = await fetch(`${BASE}/api/projects/${projectId}/activate`, { method: "POST" });
+  if (!res.ok) {
+    // 409 while a run is in flight carries an explanation worth showing.
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail || `Could not switch project (HTTP ${res.status})`);
+  }
+  return res.json() as Promise<{ activated: boolean; project_id: string; name: string }>;
+}
 
 export async function submitObjective(text: string) {
   const res = await fetch(`${BASE}/api/objectives`, {

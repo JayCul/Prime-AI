@@ -19,6 +19,7 @@ whole workflow, including the SSE stream feeding the live UI.
 
 from __future__ import annotations
 
+from persistence.active_project import current_project_id
 import asyncio
 from typing import Optional
 
@@ -30,7 +31,6 @@ from domain.enums import AgentRole, EventType, MemoryKind
 from domain.models import MemoryItem, ResearchFinding, ResearchSource
 from orchestration import events
 from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
 
 # Research is the slowest and most expensive thing the studio does, and
 # the demo re-runs the same objective repeatedly. Cache on the exact
@@ -89,7 +89,7 @@ async def research_topic(objective: str, queries: str) -> dict:
         # showed an agent summarising findings with no research events
         # behind them - indistinguishable from the agent making it up.
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.RESEARCH_COMPLETED,
             f"Research (cached): {len(cached.get('sources', []))} sources for {objective[:80]}",
             actor=AgentRole.RESEARCH,
@@ -99,7 +99,7 @@ async def research_topic(objective: str, queries: str) -> dict:
         return cached
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.RESEARCH_REQUESTED,
         f"Researching: {objective[:110]}",
         actor=AgentRole.RESEARCH,
@@ -111,7 +111,7 @@ async def research_topic(objective: str, queries: str) -> dict:
         client = _client()
     except ResearchUnavailable as exc:
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.TASK_FAILED,
             f"Research unavailable: {exc}",
             actor=AgentRole.RESEARCH,
@@ -140,7 +140,7 @@ async def research_topic(objective: str, queries: str) -> dict:
         )
     except asyncio.TimeoutError:
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.TASK_FAILED,
             "Research timed out after 45s.",
             actor=AgentRole.RESEARCH,
@@ -149,7 +149,7 @@ async def research_topic(objective: str, queries: str) -> dict:
         return {"error": "research timed out", "sources": [], "summary_inputs": []}
     except Exception as exc:
         events.emit(
-            PROJECT_ID,
+            current_project_id(),
             EventType.TASK_FAILED,
             f"Research failed: {type(exc).__name__}: {exc}",
             actor=AgentRole.RESEARCH,
@@ -182,7 +182,7 @@ async def research_topic(objective: str, queries: str) -> dict:
     _cache[cache_key] = payload
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.RESEARCH_COMPLETED,
         f"Research complete: {len(sources)} sources for {objective[:80]}",
         actor=AgentRole.RESEARCH,
@@ -232,7 +232,7 @@ def save_research_finding(
     ]
 
     finding = ResearchFinding(
-        project_id=PROJECT_ID,
+        project_id=current_project_id(),
         query=query,
         summary=summary,
         sources=sources,
@@ -246,7 +246,7 @@ def save_research_finding(
     repo.put(
         repo_mod.MEMORY,
         MemoryItem(
-            project_id=PROJECT_ID,
+            project_id=current_project_id(),
             kind=MemoryKind.RESEARCH_FINDING,
             key=f"research.{finding.id}",
             content=f"{query}: {summary}",
@@ -255,7 +255,7 @@ def save_research_finding(
     )
 
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.RESEARCH_COMPLETED,
         f"Finding saved: {query[:90]} ({len(sources)} sources)",
         actor=AgentRole.RESEARCH,

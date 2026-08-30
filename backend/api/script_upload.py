@@ -22,8 +22,9 @@ from api.deps import get_repo
 from domain.enums import AgentRole, EventType
 from domain.models import Project
 from orchestration import events
-from persistence import repository as repo_mod
-from tools.project_tools import PROJECT_ID
+from persistence import active_project, repository as repo_mod
+from persistence.active_project import current_project_id
+from persistence.agent_roster import seed_agents
 
 router = APIRouter(prefix="/api/script", tags=["script"])
 
@@ -126,74 +127,56 @@ def _readable_title(source_name: str) -> str:
 
 
 def _apply_screenplay(text: str, source_name: str) -> dict:
-    """Loads a screenplay into the project, whatever its origin.
+    """Loads a screenplay as a NEW film and makes it the active one.
 
-    Shared by the file upload and the paste endpoints so the two cannot
-    drift apart: both must clear the demo film's data, or a real script
-    ends up analysed against Aurora's cast and budget.
+    This used to overwrite the single hardcoded project and delete its
+    scenes, characters, locations, budget and schedule. Analysing a second
+    screenplay therefore destroyed the first, and there was no way back to
+    it: the analysis history still listed the run, but the film behind it
+    was gone.
+
+    Creating a project per screenplay removes that whole class of problem.
+    The old isolation concern is handled by construction rather than by
+    clearing: a new project starts empty, so an uploaded script cannot be
+    analysed against another film's cast and budget because that data was
+    never in its scope to begin with.
+
+    Shared by the file upload and paste endpoints so the two cannot drift.
     """
     repo = get_repo()
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
-    if project is None:
-        raise HTTPException(404, "project not found")
 
-    # Mutate the project record FIRST, before touching anything
-    # destructive. Ordering matters: an earlier version cleared the demo
-    # collections and then raised while updating the project, which left
-    # the app with no film at all and no way back. Everything that can
-    # fail now happens while the data is still intact.
-    project.screenplay_text = text
-    project.screenplay_source_name = source_name
-    project.screenplay_ingested = False
-    project.is_demo = False
-    # Placeholders until the Script Ingest agent derives the real values
-    # from the screenplay itself. Deliberately not left as "Aurora".
-    project.name = _readable_title(source_name)
-    project.codename = project.name.upper()
-    project.genre = ""
-    project.logline = ""
-    project.synopsis = ""
-    # Production figures belong to the demo, not to an arbitrary upload.
-    project.total_budget = 0.0
-    project.target_shoot_days = 0
-    project.principal_photography_start = None
-
-    # Clearing the DEMO film's data and saving the new project record must
-    # happen together or not at all. Doing them as separate writes left a
-    # gutted project when the second step failed, with no way back.
-    #
-    # Leaving Aurora's scenes, cast, budget, locations and constraints in
-    # place next to someone else's screenplay is the other failure this
-    # guards against: it is how the specialists once ended up analysing a
-    # real script against the wrong film's production data.
-    repo.replace_collections_and_put(
-        PROJECT_ID,
-        (
-            repo_mod.SCENES,
-            repo_mod.CHARACTERS,
-            repo_mod.LOCATIONS,
-            repo_mod.CAST,
-            repo_mod.CREW,
-            repo_mod.CONSTRAINTS,
-            repo_mod.RISKS,
-            repo_mod.CONTINUITY,
-            repo_mod.BUDGETS,
-            repo_mod.SCHEDULES,
-            repo_mod.RESEARCH,
-            repo_mod.MEMORY,
-            repo_mod.REQUIREMENTS,
-        ),
-        repo_mod.PROJECTS,
-        project,
+    title = _readable_title(source_name)
+    project = Project(
+        name=title,
+        codename=title.upper(),
+        screenplay_text=text,
+        screenplay_source_name=source_name,
+        screenplay_ingested=False,
+        is_demo=False,
+        # An uploaded screenplay comes with no approved budget, no shoot
+        # length and no start date. Inventing any of them would be the
+        # application asserting something nobody told it.
+        total_budget=0.0,
+        target_shoot_days=0,
+        principal_photography_start=None,
     )
+    repo.put(repo_mod.PROJECTS, project)
+
+    # Every project needs its own agent roster. Agent ids were previously
+    # "agent_<role>" with no project in them, so a second project's agents
+    # would have collided with the first project's rows and overwritten
+    # their status and task counts.
+    seed_agents(repo, project.id)
+
+    active_project.set_current_project_id(project.id)
 
     events.emit(
-        PROJECT_ID,
+        project.id,
         EventType.PROJECT_CREATED,
-        f"Screenplay loaded: {source_name} ({len(text):,} characters). "
-        "Demo production data cleared; the script will be broken down on the next analysis.",
+        f"Screenplay loaded as a new project: {source_name} ({len(text):,} characters). "
+        "It will be broken down on the next analysis.",
         actor=AgentRole.STUDIO_DIRECTOR,
-        detail={"filename": source_name, "characters": len(text)},
+        detail={"filename": source_name, "characters": len(text), "project_id": project.id},
     )
 
     return {
@@ -201,13 +184,14 @@ def _apply_screenplay(text: str, source_name: str) -> dict:
         "filename": source_name,
         "characters": len(text),
         "preview": text[:400],
-        "demo_data_cleared": True,
+        "project_id": project.id,
+        "project_name": project.name,
     }
 
 
 @router.get("/status")
 async def script_status() -> dict:
-    project = get_repo().get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = get_repo().get(repo_mod.PROJECTS, current_project_id(), Project)
     text = project.screenplay_text if project else ""
     return {
         "has_screenplay": bool(text),
@@ -231,7 +215,7 @@ async def clear_script() -> dict:
     repo = get_repo()
     seed(repo, force=True)
     events.emit(
-        PROJECT_ID,
+        current_project_id(),
         EventType.PROJECT_CREATED,
         "Reverted to the bundled Project Aurora demo.",
         actor=AgentRole.STUDIO_DIRECTOR,

@@ -6,6 +6,7 @@ import { useAgentStream } from "./hooks/useAgentStream";
 import { useTheme } from "./hooks/useTheme";
 import { PageProgress } from "./components/Loader";
 import { useUnseenSections } from "./hooks/useUnseenSections";
+import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import RisksPage from "./features/risks/RisksPage";
 import OverviewPage from "./features/overview/OverviewPage";
 import AgentsPage from "./features/agents/AgentsPage";
@@ -66,7 +67,7 @@ export default function App() {
   // was swallowed and the UI span forever.
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
   const [lastRunId, setLastRunId] = useState<string | null>(null);
-  const { events, agents, refreshAgents } = useAgentStream();
+  const { events, agents, refreshAgents, resetEvents } = useAgentStream();
   const { theme, toggle: toggleTheme } = useTheme();
   const location = useLocation();
   const { isUnseen } = useUnseenSections(lastRunId, location.pathname);
@@ -177,10 +178,25 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1>{TITLES[location.pathname] ?? "Prime AI"}</h1>
-            <div className="crumb">
-              {overview?.project.codename ?? "Loading project"}
-              {overview ? ` · ${overview.project.genre}` : ""}
-            </div>
+            <ProjectSwitcher
+              label={
+                overview
+                  ? `${overview.project.codename}${
+                      overview.project.genre ? ` · ${overview.project.genre}` : ""
+                    }`
+                  : "Loading project"
+              }
+              running={running}
+              onSwitched={() => {
+                // Everything on screen belongs to the old film, so pull
+                // the new one before the next render settles.
+                setOverview(null);
+                refresh();
+                refreshAgents();
+                resetEvents();
+                setHistoryKey((k) => k + 1);
+              }}
+            />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <button
@@ -270,11 +286,16 @@ export default function App() {
             <Route path="/post" element={<PostProductionPage />} />
             <Route path="/activity" element={<ActivityPage events={events} />} />
           </Routes>
-
-          <footer className="app-footer">
-            built with <span aria-label="love">🧡</span> by Justin
-          </footer>
         </main>
+
+        {/* Outside <main> so it is pinned to the bottom of the shell and
+            stays put while the page scrolls, rather than being something
+            you have to reach the end of the content to find. */}
+        <footer className="app-footer">
+          <span>Designed, engineered, and shipped solo by Justin</span>
+          <span className="app-footer-sep" aria-hidden="true" />
+          <span className="app-footer-dim">Agentic Cinema 2026</span>
+        </footer>
       </div>
     </div>
   );

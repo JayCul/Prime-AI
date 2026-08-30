@@ -1,11 +1,17 @@
-"""Uploading a script must not leave the demo film's data behind.
+"""An uploaded script must never be analysed against another film's data.
 
-This is a regression test for a real bug: after uploading a screenplay,
-Aurora's cast, budget, locations and constraints stayed in the database.
-The specialists then analysed a genuine script against a different film's
-production data. The Studio Director actually caught the contradiction on
-its own and made it the top blocking issue, which is the right failure
-mode but the wrong situation to be in.
+Originally this was a regression test for Aurora's cast, budget,
+locations and constraints surviving an upload, so the specialists
+analysed a genuine script against the demo's production data. The Studio
+Director caught the contradiction itself and made it the top blocking
+issue, which is the right failure mode but the wrong situation.
+
+The guarantee is unchanged; the mechanism is not. Uploads used to
+overwrite the one project and delete its data to make room, which also
+destroyed the previous film. Each screenplay is now its own project, so
+isolation comes from scope: a new project never had another film's data
+in reach. These tests therefore assert against the UPLOADED project,
+and check that the demo is left standing rather than cleared.
 """
 
 import sys
@@ -33,11 +39,22 @@ def _simulate_upload(repo, text: str, name: str = "other-film.txt"):
     an un-ingested project has no genre failed against a stale
     "Sci-fi thriller" the real code would have cleared. Calling the actual
     function removes the possibility of that divergence entirely.
+
+    Returns the NEW project the upload created, which is also the one now
+    in focus, so assertions land on the uploaded film rather than on the
+    demo sitting untouched beside it.
     """
     from api.script_upload import _apply_screenplay
 
     _apply_screenplay(text, name)
-    return repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    return repo.get(repo_mod.PROJECTS, uploaded_id(), Project)
+
+
+def uploaded_id() -> str:
+    """The project an upload just created and put in focus."""
+    from persistence.active_project import current_project_id
+
+    return current_project_id()
 
 
 def test_seeded_demo_starts_with_aurora_data(repo):
@@ -47,22 +64,33 @@ def test_seeded_demo_starts_with_aurora_data(repo):
     assert project.is_demo is True
 
 
-def test_upload_clears_every_trace_of_the_demo_film(repo):
+def test_an_uploaded_film_has_none_of_the_demos_production_data(repo):
     _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40)
 
-    # None of the demo film's production data may survive.
+    # None of the demo film's production data may be in reach.
     for collection in (
         repo_mod.SCENES, repo_mod.CHARACTERS, repo_mod.LOCATIONS,
         repo_mod.CAST, repo_mod.CONSTRAINTS, repo_mod.BUDGETS, repo_mod.CONTINUITY,
     ):
-        assert repo.count(collection, PROJECT_ID) == 0, f"{collection} still holds demo data"
+        assert repo.count(collection, uploaded_id()) == 0, f"{collection} leaked into the upload"
 
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = repo.get(repo_mod.PROJECTS, uploaded_id(), Project)
     assert project.is_demo is False
     assert "aurora" not in project.name.lower()
     # Aurora's budget must not be attributed to someone else's film.
     assert project.total_budget == 0.0
     assert project.has_production_data is False
+
+
+def test_uploading_leaves_the_demo_standing(repo):
+    """The old code achieved isolation by deleting the demo. That also
+    destroyed any earlier film the user had analysed, which is why an
+    upload now creates its own project instead."""
+    _simulate_upload(repo, "INT. SOMEWHERE - DAY " * 40)
+
+    assert repo.count(repo_mod.SCENES, PROJECT_ID) == 47
+    assert repo.count(repo_mod.CAST, PROJECT_ID) == 5
+    assert repo.get(repo_mod.PROJECTS, PROJECT_ID, Project).is_demo is True
 
 
 def test_ingest_populates_scenes_and_characters_from_the_breakdown(repo):
@@ -108,7 +136,7 @@ def test_ingest_populates_scenes_and_characters_from_the_breakdown(repo):
     assert result["persisted"] is True
     assert result["scenes"] == 2 and result["characters"] == 2
 
-    scenes = repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)
+    scenes = repo.list(repo_mod.SCENES, Scene, project_id=uploaded_id())
     assert len(scenes) == 2
     lighthouse = next(s for s in scenes if s.number == 2)
     assert lighthouse.weather_sensitive is True
@@ -117,7 +145,7 @@ def test_ingest_populates_scenes_and_characters_from_the_breakdown(repo):
     # Characters must be linked by id, not left as loose names.
     assert len(lighthouse.character_ids) == 2
 
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = repo.get(repo_mod.PROJECTS, uploaded_id(), Project)
     assert project.name == "The Last Signal"
     assert project.screenplay_ingested is True
 
@@ -129,11 +157,14 @@ def test_ingest_rejects_a_malformed_breakdown(repo):
     assert "invalid breakdown" in result["error"]
 
 
-def test_reverting_to_demo_restores_aurora_completely(repo):
+def test_reseeding_restores_aurora_completely(repo):
     _simulate_upload(repo, "INT. SOMEWHERE - DAY\n" * 40)
+    # An upload no longer touches the demo, so clear it deliberately
+    # to test what reset-demo actually has to rebuild.
+    repo.clear_project(PROJECT_ID)
     assert repo.count(repo_mod.SCENES, PROJECT_ID) == 0
 
-    seed(repo, force=True)  # what DELETE /api/script does
+    seed(repo, force=True)
 
     assert repo.count(repo_mod.SCENES, PROJECT_ID) == 47
     assert repo.count(repo_mod.CAST, PROJECT_ID) == 5
@@ -176,7 +207,7 @@ def test_null_title_does_not_rename_the_project(repo):
         }
     )
 
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = repo.get(repo_mod.PROJECTS, uploaded_id(), Project)
     # The filename-derived placeholder survives, made readable: a model
     # returning the literal string "null" must not rename the project.
     assert project.name == "My Film"
@@ -190,7 +221,7 @@ def test_empty_breakdown_does_not_block_a_retry(repo):
 
     persist_breakdown({"title": "", "scenes": [], "characters": []})
 
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = repo.get(repo_mod.PROJECTS, uploaded_id(), Project)
     assert project.screenplay_ingested is False
 
 
@@ -219,10 +250,10 @@ def test_ingest_creates_locations_so_scheduling_has_something_to_group_by(repo):
         }
     )
 
-    locations = repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID)
+    locations = repo.list(repo_mod.LOCATIONS, Location, project_id=uploaded_id())
     assert len(locations) == 2
 
-    scenes = repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID)
+    scenes = repo.list(repo_mod.SCENES, Scene, project_id=uploaded_id())
     # Every scene must be linked to a real location row.
     assert all(s.location_id for s in scenes)
     by_id = {l.id: l.name for l in locations}
@@ -249,10 +280,10 @@ def test_locations_are_derived_from_headings_when_the_agent_omits_them(repo):
         }
     )
 
-    names = sorted(l.name for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID))
+    names = sorted(l.name for l in repo.list(repo_mod.LOCATIONS, Location, project_id=uploaded_id()))
     # Lighthouse sub-areas collapse to one location the unit travels to.
     assert names == ["Lighthouse", "Radio Station"]
-    assert all(s.location_id for s in repo.list(repo_mod.SCENES, Scene, project_id=PROJECT_ID))
+    assert all(s.location_id for s in repo.list(repo_mod.SCENES, Scene, project_id=uploaded_id()))
 
 
 def test_uploaded_locations_carry_no_invented_rates(repo):
@@ -270,10 +301,10 @@ def test_uploaded_locations_carry_no_invented_rates(repo):
             "characters": [],
         }
     )
-    assert all(l.day_rate == 0.0 for l in repo.list(repo_mod.LOCATIONS, Location, project_id=PROJECT_ID))
+    assert all(l.day_rate == 0.0 for l in repo.list(repo_mod.LOCATIONS, Location, project_id=uploaded_id()))
 
 
-def test_apply_screenplay_updates_project_and_clears_demo(repo):
+def test_apply_screenplay_creates_the_film_both_entry_points_share(repo):
     """Covers the shared path used by BOTH file upload and paste, so the
     two cannot drift apart."""
     from api.script_upload import _apply_screenplay
@@ -283,39 +314,39 @@ def test_apply_screenplay_updates_project_and_clears_demo(repo):
     assert result["uploaded"] is True
     assert result["filename"] == "The Last Signal"
 
-    project = repo.get(repo_mod.PROJECTS, PROJECT_ID, Project)
+    project = repo.get(repo_mod.PROJECTS, result["project_id"], Project)
     assert project.name == "The Last Signal"
     assert project.is_demo is False
     assert project.total_budget == 0.0
     assert project.screenplay_source_name == "The Last Signal"
-    assert repo.count(repo_mod.SCENES, PROJECT_ID) == 0
+    assert repo.count(repo_mod.SCENES, project.id) == 0
 
 
-def test_a_failure_must_not_leave_the_project_gutted(repo, monkeypatch):
+def test_a_failed_upload_cannot_damage_an_existing_film(repo, monkeypatch):
     """Regression: _apply_screenplay cleared the demo collections BEFORE
-    updating the project, so an exception in the update left the app with
-    no film at all and no way back. Observed for real - a stale variable
-    name raised mid-function and destroyed the seeded data.
+    updating the project, so an exception mid-update left the app with no
+    film at all and no way back. Observed for real, when a stale variable
+    name raised and destroyed the seeded data.
 
-    Mutations that can fail must happen while the data is still intact.
-    """
+    An upload no longer writes to an existing project at all, so a failure
+    part-way through can only abandon a half-built new one. This asserts
+    that directly: whatever goes wrong, the films already in the database
+    are untouched."""
     from api import script_upload
 
     def explode(*args, **kwargs):
-        # Fail during the swap itself, which is where the old code
-        # destroyed data irrecoverably.
-        raise RuntimeError("simulated failure while swapping in the screenplay")
+        raise RuntimeError("simulated failure part-way through creating the project")
 
-    monkeypatch.setattr(repo, "replace_collections_and_put", explode)
+    monkeypatch.setattr(script_upload, "seed_agents", explode)
 
     with pytest.raises(RuntimeError):
-        script_upload._apply_screenplay("INT. ROOM - DAY\n" * 60, "Broken")
+        script_upload._apply_screenplay("INT. ROOM - DAY " * 60, "Broken")
 
     monkeypatch.undo()
-    # The film must still be here. The old ordering left scenes at 0.
     assert repo.count(repo_mod.SCENES, PROJECT_ID) == 47, (
-        "a mid-write failure destroyed the project's scenes"
+        "a failed upload damaged an existing film"
     )
+    assert repo.get(repo_mod.PROJECTS, PROJECT_ID, Project).is_demo is True
 
 
 def test_get_project_does_not_expose_the_filename_as_a_title(repo):
