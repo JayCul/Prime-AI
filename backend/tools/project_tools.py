@@ -127,7 +127,11 @@ def get_production_status() -> dict:
         "budget_version": budget.version if budget else None,
         "research_findings": repo.count(repo_mod.RESEARCH, project_id),
         "open_continuity_issues": repo.count(repo_mod.CONTINUITY, project_id),
-        "risks": repo.count(repo_mod.RISKS, project_id),
+        "risks": sum(
+            1
+            for r in repo.list(repo_mod.RISKS, ProductionRisk, project_id=project_id)
+            if not r.superseded
+        ),
         "note": (
             "These are row counts from the database, not estimates. If a number "
             "here is above zero, that thing EXISTS and you must not report it as "
@@ -311,12 +315,17 @@ def create_continuity_issue(
 
 def create_risk(title: str, description: str, severity: str = "medium", mitigation: str = "") -> dict:
     """Records a production risk with a concrete mitigation."""
+    from orchestration import runner as runner_mod
+
     risk = ProductionRisk(
         project_id=current_project_id(),
         title=title,
         description=description,
         severity=_severity(severity),
         mitigation=mitigation,
+        # Stamped so the run that raised it can supersede the previous
+        # run's assessment when it finishes.
+        run_id=runner_mod.current_run_id(),
     )
     get_repo().put(repo_mod.RISKS, risk)
     events.emit(

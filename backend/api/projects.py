@@ -163,7 +163,13 @@ async def get_project(project_id: str) -> dict:
 
     scenes = repo.list(repo_mod.SCENES, Scene, project_id=project_id)
     continuity = repo.list(repo_mod.CONTINUITY, ContinuityIssue, project_id=project_id)
-    risks = repo.list(repo_mod.RISKS, ProductionRisk, project_id=project_id)
+    # Only the current analysis's risks. Superseded rows stay on record
+    # but must not be counted, or the badge keeps climbing every run.
+    risks = [
+        r
+        for r in repo.list(repo_mod.RISKS, ProductionRisk, project_id=project_id)
+        if not r.superseded
+    ]
     decisions = repo.list(repo_mod.DECISIONS, Decision, project_id=project_id)
 
     open_issues = sum(1 for c in continuity if c.status.value == "open")
@@ -256,9 +262,14 @@ async def list_constraints(project_id: str) -> list[dict]:
 
 
 @router.get("/{project_id}/risks")
-async def list_risks(project_id: str) -> list[dict]:
+async def list_risks(project_id: str, include_superseded: bool = False) -> list[dict]:
+    """Risks from the current analysis. Earlier assessments are retained
+    and reachable with include_superseded, but are not the answer to
+    "what are the risks"."""
     project_id = _resolve(project_id)
     rows = get_repo().list(repo_mod.RISKS, ProductionRisk, project_id=project_id)
+    if not include_superseded:
+        rows = [r for r in rows if not r.superseded]
     return [r.model_dump(mode="json") for r in rows]
 
 

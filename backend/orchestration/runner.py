@@ -171,6 +171,42 @@ def _persist_ingest(output: Any) -> None:
         )
 
 
+def _supersede_previous_risks(run_id: str) -> int:
+    """Retires the previous analysis's risks once this one has replaced
+    them.
+
+    Every analysis re-derives risks from the same screenplay, so without
+    this they pile up as near-duplicates: three runs over one short film
+    produced "Cliff Edge/Weather Safety for Scene 2", "Safety for Cliff
+    Edge Scene" and "Cliff Edge Safety" as three rows. No two titles
+    matched, so no amount of exact-match deduplication would have caught
+    it, and fuzzy title matching on model-written prose is a guess.
+    Scoping them to the run that raised them needs no similarity
+    heuristic at all.
+
+    Only runs when THIS run actually raised risks. A run where Production
+    timed out must not silently wipe the previous assessment and leave
+    the film looking risk-free.
+    """
+    from domain.models import ProductionRisk
+
+    repo = get_repo()
+    rows = repo.list(repo_mod.RISKS, ProductionRisk, project_id=current_project_id())
+
+    raised_now = [r for r in rows if r.run_id == run_id]
+    if not raised_now:
+        return 0
+
+    retired = 0
+    for risk in rows:
+        if risk.run_id == run_id or risk.superseded:
+            continue
+        risk.superseded = True
+        repo.put(repo_mod.RISKS, risk)
+        retired += 1
+    return retired
+
+
 def _verify_claims_against_state(outputs: dict) -> None:
     """Cross-checks what agents CLAIMED against what they actually wrote.
 
@@ -417,6 +453,7 @@ async def run_objective(
             _mark_node_complete(role, activity, node_name, value)
 
         _verify_claims_against_state(outputs)
+        _supersede_previous_risks(run.id)
 
         # Which specialists ran out of time. A timeout no longer aborts
         # the objective, so the run reaches this point with real results

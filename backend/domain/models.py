@@ -143,6 +143,19 @@ class ProductionRisk(Base):
     raised_by: AgentRole = AgentRole.PRODUCTION
     resolved: bool = False
 
+    # Risks belong to the analysis that raised them, and each analysis
+    # re-derives them from scratch. Without this they accumulated: three
+    # runs over one short film produced "Cliff Edge/Weather Safety for
+    # Scene 2", "Safety for Cliff Edge Scene" and "Cliff Edge Safety" as
+    # three separate rows. No two titles matched, so nothing caught it,
+    # and the sidebar read 10 risks for a five-scene film.
+    #
+    # Superseding rather than deleting, the same way budgets and
+    # schedules already version: the earlier assessment is still on
+    # record, it simply is not the current one.
+    run_id: Optional[str] = None
+    superseded: bool = False
+
 
 # --- Schedule --------------------------------------------------------------
 

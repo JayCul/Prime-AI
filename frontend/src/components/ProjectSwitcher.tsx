@@ -59,20 +59,31 @@ export function ProjectSwitcher({
     return () => window.removeEventListener("resize", measure);
   }, [open]);
 
-  // Close on outside click and on Escape, so the menu never strands the
-  // user with no obvious way out.
+  // Close on an outside press and on Escape, so the menu never strands
+  // the user with no obvious way out.
+  //
+  // `pointerdown`, not `mousedown`: a touch does not reliably produce a
+  // mousedown on the document, so on a phone the menu stayed open no
+  // matter where you tapped. Verified before and after - a synthetic
+  // touchstart outside the menu left it open under the old listener.
+  // pointerdown covers mouse, touch and pen from one handler.
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: Event) => {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
+    // Fallback for the rare browser that fires neither: older mobile
+    // Safari has historically been inconsistent about pointer events on
+    // non-interactive elements.
+    document.addEventListener("touchstart", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("touchstart", onDown);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);

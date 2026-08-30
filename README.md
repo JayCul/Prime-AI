@@ -252,11 +252,6 @@ which actually checks.
 
 Stated plainly rather than discovered by a judge:
 
-- **Risks accumulate across analyses.** Re-running produces near-duplicate
-  risks ("Cliff Edge Safety" and "Safety for Cliff Edge Scene" from
-  separate runs), so the count overstates distinct problems. Whether a
-  re-run should supersede the previous findings or append to them is an
-  open design question.
 - **Finance still states figures it has not persisted.** The divergence
   check catches and labels it, so the UI stays truthful, but the agent
   should call `build_budget` before quoting a total.
