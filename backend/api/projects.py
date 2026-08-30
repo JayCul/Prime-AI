@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from api.deps import get_repo
+from domain.enums import DecisionStatus
 from domain.models import (
     AgentInfo,
     Budget,
@@ -31,6 +32,41 @@ from persistence import repository as repo_mod
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 
+def _needs(scene: Scene, *keywords: str) -> bool:
+    """True when a scene's own stated requirements imply this kind of work."""
+    haystack = " ".join(scene.special_requirements).lower()
+    return any(keyword in haystack for keyword in keywords)
+
+
+def _post_production_load(repo, project_id: str, scenes: list[Scene]) -> int:
+    """How many real items are waiting in post.
+
+    Shared with the sidebar counter so the badge can never disagree with
+    the page it points at.
+    """
+    schedules = repo.list(repo_mod.SCHEDULES, Schedule, project_id=project_id)
+    current = next((s for s in schedules if not s.superseded), None)
+
+    scheduled: set[int] = set()
+    if current:
+        for day in current.days:
+            scheduled.update(day.scene_numbers)
+
+    # A scene only counts as missing coverage once a schedule exists to be
+    # missing from. Before that every scene is trivially "unscheduled",
+    # which badged the sidebar with 50 items on a project where the real
+    # answer was simply that nothing had been planned yet.
+    unscheduled = sum(1 for s in scenes if s.number not in scheduled) if current else 0
+    post_work = sum(
+        1
+        for s in scenes
+        if _needs(s, "vfx", "effect", "plate", "cgi", "adr", "sound", "audio", "rain", "crowd")
+    )
+    continuity = repo.list(repo_mod.CONTINUITY, ContinuityIssue, project_id=project_id)
+    unresolved = sum(1 for c in continuity if c.status.value in ("open", "acknowledged"))
+    return unscheduled + post_work + unresolved
+
+
 @router.get("/{project_id}")
 async def get_project(project_id: str) -> dict:
     repo = get_repo()
@@ -47,6 +83,30 @@ async def get_project(project_id: str) -> dict:
     scenes = repo.list(repo_mod.SCENES, Scene, project_id=project_id)
     continuity = repo.list(repo_mod.CONTINUITY, ContinuityIssue, project_id=project_id)
     risks = repo.list(repo_mod.RISKS, ProductionRisk, project_id=project_id)
+    decisions = repo.list(repo_mod.DECISIONS, Decision, project_id=project_id)
+
+    open_issues = sum(1 for c in continuity if c.status.value == "open")
+    # Only what actually needs the user. The Decisions page shows Approve
+    # and Reject for AWAITING_APPROVAL alone, so counting anything else
+    # would badge the sidebar with work nobody can action.
+    pending_decisions = sum(1 for d in decisions if d.status == DecisionStatus.AWAITING_APPROVAL)
+
+    # How much real content sits behind each sidebar entry. Served from
+    # here because the shell already polls this endpoint, so the nav costs
+    # no extra round trips. A zero means the section is genuinely empty
+    # rather than unloaded, and the sidebar renders no badge at all.
+    nav_counts = {
+        "/script": len(scenes),
+        "/schedule": len(current_schedule.days) if current_schedule else 0,
+        "/budget": len(current_budget.items) if current_budget else 0,
+        "/research": repo.count(repo_mod.RESEARCH, project_id),
+        "/continuity": open_issues,
+        "/risks": sum(1 for r in risks if not r.resolved),
+        "/decisions": pending_decisions,
+        "/post": _post_production_load(repo, project_id, scenes),
+        "/agents": repo.count(repo_mod.AGENTS, project_id),
+        "/history": repo.count(repo_mod.RUNS, project_id),
+    }
 
     return {
         "project": project.model_dump(mode="json"),
@@ -54,9 +114,11 @@ async def get_project(project_id: str) -> dict:
             "scenes": len(scenes),
             "locations": repo.count(repo_mod.LOCATIONS, project_id),
             "characters": repo.count(repo_mod.CHARACTERS, project_id),
-            "open_continuity_issues": sum(1 for c in continuity if c.status.value == "open"),
+            "open_continuity_issues": open_issues,
             "active_risks": sum(1 for r in risks if not r.resolved),
+            "pending_decisions": pending_decisions,
         },
+        "nav_counts": nav_counts,
         "budget": current_budget.model_dump(mode="json") if current_budget else None,
         "budget_derived": (
             {
@@ -200,10 +262,6 @@ async def post_production(project_id: str) -> dict:
             scheduled.update(day.scene_numbers)
 
     locations = {l.id: l.name for l in repo.list(repo_mod.LOCATIONS, Location, project_id=project_id)}
-
-    def _needs(scene: Scene, *keywords: str) -> bool:
-        haystack = " ".join(scene.special_requirements).lower()
-        return any(k in haystack for k in keywords)
 
     unscheduled = [
         {

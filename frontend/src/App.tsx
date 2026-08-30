@@ -5,6 +5,8 @@ import type { ProjectOverview } from "./types/domain";
 import { useAgentStream } from "./hooks/useAgentStream";
 import { useTheme } from "./hooks/useTheme";
 import { PageProgress } from "./components/Loader";
+import { useUnseenSections } from "./hooks/useUnseenSections";
+import RisksPage from "./features/risks/RisksPage";
 import OverviewPage from "./features/overview/OverviewPage";
 import AgentsPage from "./features/agents/AgentsPage";
 import ScriptPage from "./features/script/ScriptPage";
@@ -19,7 +21,9 @@ import SchedulePage from "./features/schedule/SchedulePage";
 import PostProductionPage from "./features/post/PostProductionPage";
 import CrisisPanel from "./features/crisis/CrisisPanel";
 
-const NAV = [
+// `alert` marks a count that means something needs attention rather than
+// simply existing, so it is coloured as a warning instead of neutral.
+const NAV: { to: string; label: string; alert?: boolean }[] = [
   { to: "/new", label: "New analysis" },
   { to: "/overview", label: "Overview" },
   { to: "/agents", label: "Agents" },
@@ -27,9 +31,10 @@ const NAV = [
   { to: "/schedule", label: "Schedule" },
   { to: "/budget", label: "Budget" },
   { to: "/research", label: "Research" },
-  { to: "/continuity", label: "Continuity" },
+  { to: "/continuity", label: "Continuity", alert: true },
+  { to: "/risks", label: "Risks", alert: true },
   { to: "/post", label: "Post-Production" },
-  { to: "/decisions", label: "Decisions" },
+  { to: "/decisions", label: "Decisions", alert: true },
   { to: "/crisis", label: "Crisis" },
   { to: "/activity", label: "Activity" },
   { to: "/history", label: "History" },
@@ -44,6 +49,7 @@ const TITLES: Record<string, string> = {
   "/budget": "Budget",
   "/research": "Research",
   "/continuity": "Continuity",
+  "/risks": "Production Risks",
   "/post": "Post-Production",
   "/decisions": "Decisions",
   "/crisis": "Crisis Simulation",
@@ -59,9 +65,11 @@ export default function App() {
   // must NOT keep showing "running" - that was the old bug: a failed poll
   // was swallowed and the UI span forever.
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
+  const [lastRunId, setLastRunId] = useState<string | null>(null);
   const { events, agents, refreshAgents } = useAgentStream();
   const { theme, toggle: toggleTheme } = useTheme();
   const location = useLocation();
+  const { isUnseen } = useUnseenSections(lastRunId, location.pathname);
 
   const refresh = async () => {
     try {
@@ -83,6 +91,7 @@ export default function App() {
       try {
         const status = await getStatus();
         setBackendUp(true);
+        setLastRunId(status.last_completed_run_id);
         setRunning((wasRunning) => {
           if (wasRunning && !status.objective_running) setHistoryKey((k) => k + 1);
           return status.objective_running;
@@ -118,7 +127,10 @@ export default function App() {
     setHistoryKey((k) => k + 1);
   };
 
-  const openIssues = overview?.counts.open_continuity_issues ?? 0;
+  // Activity is the one count the shell already holds locally, from the
+  // live event stream, so it does not come from the server's nav_counts.
+  const navCount = (path: string): number =>
+    path === "/activity" ? events.length : overview?.nav_counts?.[path] ?? 0;
 
   return (
     <div className="app">
@@ -130,27 +142,34 @@ export default function App() {
           </svg>
           <div>
             <span className="brand-title">Prime AI</span>
-            <span className="brand-sub">Film Production OS</span>
+            <span className="brand-sub">Orchestrator and specialists</span>
           </div>
         </div>
 
         <nav className="nav">
           <div className="nav-section">Production</div>
-          {NAV.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
-            >
-              <span>{item.label}</span>
-              {item.to === "/continuity" && openIssues > 0 && (
-                <span className="nav-badge alert">{openIssues}</span>
-              )}
-              {item.to === "/activity" && events.length > 0 && (
-                <span className="nav-badge">{events.length}</span>
-              )}
-            </NavLink>
-          ))}
+          {NAV.map((item) => {
+            const count = navCount(item.to);
+            // "new" replaces the number rather than crowding beside it:
+            // an unvisited section's headline is that it changed, and the
+            // count is still one click away.
+            const isNew = count > 0 && isUnseen(item.to);
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+              >
+                <span className="nav-label">{item.label}</span>
+                <span className="nav-meta">
+                  {isNew && <span className="nav-new">new</span>}
+                  {count > 0 && (
+                    <span className={`nav-badge${item.alert ? " alert" : ""}`}>{count}</span>
+                  )}
+                </span>
+              </NavLink>
+            );
+          })}
         </nav>
       </aside>
 
@@ -247,9 +266,14 @@ export default function App() {
             <Route path="/budget" element={<BudgetPage overview={overview} />} />
             <Route path="/research" element={<ResearchPage />} />
             <Route path="/continuity" element={<ContinuityPage />} />
+            <Route path="/risks" element={<RisksPage />} />
             <Route path="/post" element={<PostProductionPage />} />
             <Route path="/activity" element={<ActivityPage events={events} />} />
           </Routes>
+
+          <footer className="app-footer">
+            built with <span aria-label="love">🧡</span> by Justin
+          </footer>
         </main>
       </div>
     </div>

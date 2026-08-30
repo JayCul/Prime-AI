@@ -25,7 +25,8 @@ export const getAgents = () => getJson<AgentInfo[]>(`/api/projects/${PROJECT}/ag
 export const getContinuity = () => getJson<ContinuityIssue[]>(`/api/projects/${PROJECT}/continuity`);
 export const getRisks = () => getJson<ProductionRisk[]>(`/api/projects/${PROJECT}/risks`);
 export const getEvents = () => getJson<AgentEvent[]>(`/api/events?limit=200`);
-export const getStatus = () => getJson<{ objective_running: boolean }>(`/api/status`);
+export const getStatus = () =>
+  getJson<{ objective_running: boolean; last_completed_run_id: string | null }>(`/api/status`);
 
 export async function submitObjective(text: string) {
   const res = await fetch(`${BASE}/api/objectives`, {

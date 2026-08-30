@@ -113,7 +113,11 @@ export interface ProjectOverview {
     characters: number;
     open_continuity_issues: number;
     active_risks: number;
+    pending_decisions: number;
   };
+  /** How much real content sits behind each sidebar route, keyed by path.
+   *  Absent or zero means the section is empty, and no badge is shown. */
+  nav_counts: Record<string, number>;
   budget: Budget | null;
   budget_derived: { contingency: number; utilization: number } | null;
   schedule: unknown | null;

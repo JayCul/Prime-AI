@@ -17,7 +17,14 @@ export default function ScriptPage() {
     <div className="grid grid-2">
       {scenes.map((scene) => (
         <div key={scene.id} className="panel">
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
             <div style={{ minWidth: 0 }}>
               <span className="mono" style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
                 SCENE {scene.number}

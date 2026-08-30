@@ -96,7 +96,21 @@ async def stream():
 
 @router.get("/status")
 async def status() -> dict:
-    return {"objective_running": runner.is_running()}
+    """Cheap poll target for the shell.
+
+    `last_completed_run_id` is what the sidebar uses to decide which
+    sections carry unseen results: it changes exactly once per finished
+    analysis, so the UI can mark sections new without guessing from
+    counts, which also move when a human edits something.
+    """
+    repo = get_repo()
+    runs = repo.list(repo_mod.RUNS, AnalysisRun, project_id=PROJECT_ID)
+    finished = [r for r in runs if r.finished_at is not None]
+    finished.sort(key=lambda r: r.finished_at)  # type: ignore[arg-type,return-value]
+    return {
+        "objective_running": runner.is_running(),
+        "last_completed_run_id": finished[-1].id if finished else None,
+    }
 
 
 class DecisionResolution(BaseModel):
