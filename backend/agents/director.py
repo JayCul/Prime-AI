@@ -118,6 +118,13 @@ Produce an executive assessment:
 
 Be honest about uncertainty. If the picture is incomplete, say what is
 missing and what you would check next.
+
+A specialist that ran out of time contributes nothing to the state you
+are reading, and its absence looks exactly like a specialist that found
+nothing. If a section you would expect to be populated is empty, say the
+analysis may be incomplete there rather than concluding the work does not
+exist. The readiness percentage should reflect what was actually
+assessed, not treat unassessed as unproblematic.
 """,
         tools=[
             # get_production_status and get_schedule are what let the

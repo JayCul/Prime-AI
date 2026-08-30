@@ -69,10 +69,19 @@ load-bearing rather than stylistic, and each was learned by running it:
    conflicting assessments for one objective.
 3. **Scheduling and Finance are sequential.** Finance costs the schedule,
    so it cannot run alongside the agent producing it.
-4. **Per-node timeouts.** A whole-run ceiling alone is the wrong
-   instrument: when one agent hung it burned 364 of 420 seconds and every
-   downstream stage was lost. Bounding each node turns that into a
-   degraded result instead of no result.
+4. **Per-agent budgets, enforced from inside the agent.** A whole-run
+   ceiling alone is the wrong instrument: when one agent hung it burned
+   364 of 420 seconds and every downstream stage was lost. But ADK's own
+   `node(timeout=...)` is also wrong here, because it raises
+   `NodeTimeoutError`, which propagates out of `Runner.run_async` and
+   aborts the entire graph. Finance timing out took the whole objective
+   with it, in one run out of three. `bounded()` drives each agent under
+   its own deadline, so a timeout ends that node early with whatever it
+   produced and the graph continues to synthesis. Verified live with a
+   forced 3s Finance budget: the run completes, the Director synthesises
+   from the other specialists, and the report leads with *"Finance ran
+   out of time and did not report. This assessment is based on partial
+   analysis."*
 
 ## The honesty principle
 
@@ -243,10 +252,6 @@ which actually checks.
 
 Stated plainly rather than discovered by a judge:
 
-- **A node timeout fails the whole run.** Per-node bounds stop one hung
-  agent wedging the studio, but a `NodeTimeoutError` currently propagates
-  and aborts the objective rather than letting synthesis proceed on
-  partial results. Observed once in three runs, on Finance.
 - **Risks accumulate across analyses.** Re-running produces near-duplicate
   risks ("Cliff Edge Safety" and "Safety for Cliff Edge Scene" from
   separate runs), so the count overstates distinct problems. Whether a

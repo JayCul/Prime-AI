@@ -43,13 +43,19 @@ Four things here are load-bearing rather than stylistic.
    Finance costs the schedule, so it cannot run alongside the agent that
    produces it. A real data dependency, not a preference.
 
-3. PER-NODE TIMEOUTS. Measured on a real run: the Production agent hung
-   and burned 364 of the 420 second run budget on its own, so Scheduling
-   and Finance never executed at all. A whole-run ceiling alone is not
-   enough - it detects the hang far too late and loses every downstream
-   stage. Bounding each node means one stuck agent fails its own node and
-   the graph continues, which is the difference between a degraded result
-   and no result.
+3. PER-AGENT TIME BUDGETS, enforced from INSIDE the agent. Measured on a
+   real run: the Production agent hung and burned 364 of the 420 second
+   run budget on its own, so Scheduling and Finance never executed at
+   all. A whole-run ceiling alone detects that far too late.
+
+   The obvious fix, ADK's own `node(timeout=...)`, turned out to be the
+   wrong instrument: it raises NodeTimeoutError, which propagates out of
+   Runner.run_async and aborts the entire graph. Finance timing out took
+   the whole objective with it - no synthesis, no readiness figure, no
+   summary - in one run out of three. `bounded()` drives the agent under
+   its own deadline instead, so a timeout ends that node early with
+   whatever it produced and the graph continues to synthesis. See
+   orchestration/resilient.py.
 """
 
 from __future__ import annotations
@@ -57,6 +63,8 @@ from __future__ import annotations
 from typing import Any
 
 from google.adk.workflow import Edge, FunctionNode, JoinNode, START, Workflow, node
+
+from orchestration.resilient import TimeBoundedAgent
 
 from agents.director import build_director_planner, build_director_synthesizer
 from agents.ingest import build_script_ingest_agent
@@ -79,6 +87,19 @@ SPECIALIST_TIMEOUT = 120.0
 SCHEDULING_TIMEOUT = 120.0
 FINANCE_TIMEOUT = 120.0
 SYNTHESIS_TIMEOUT = 120.0
+
+
+def bounded(agent, name: str, seconds: float):
+    """A graph node that degrades on timeout instead of failing the run.
+
+    Deliberately NOT `node(agent, timeout=seconds)`. ADK enforces its own
+    node timeout by raising NodeTimeoutError, which propagates out of
+    Runner.run_async and aborts the whole graph: one slow specialist and
+    there is no synthesis, no readiness figure and no summary. Bounding
+    the agent from the inside turns the same timeout into a node that
+    finishes early with partial work, and the graph continues.
+    """
+    return node(TimeBoundedAgent(agent=agent, budget_seconds=seconds), name=name)
 
 
 def _persist_script_breakdown(script_breakdown: Any = None) -> dict:
@@ -117,8 +138,8 @@ def build_production_workflow() -> Workflow:
     """Builds a fresh graph. Not cached: agents hold model clients and the
     graph is cheap to construct, so a new one per objective avoids any
     cross-run state bleed."""
-    planner = node(build_director_planner(), name="director_planner", timeout=PLANNER_TIMEOUT)
-    ingest = node(build_script_ingest_agent(), name="script_ingest", timeout=INGEST_TIMEOUT)
+    planner = bounded(build_director_planner(), "director_planner", PLANNER_TIMEOUT)
+    ingest = bounded(build_script_ingest_agent(), "script_ingest", INGEST_TIMEOUT)
     # Sits between ingest and the fan-out so the specialists read a
     # populated database. See _persist_script_breakdown.
     persist = FunctionNode(
@@ -126,15 +147,15 @@ def build_production_workflow() -> Workflow:
         name="persist_breakdown",
         timeout=PERSIST_TIMEOUT,
     )
-    creative = node(build_creative_agent(), name="creative", timeout=SPECIALIST_TIMEOUT)
-    production = node(build_production_agent(), name="production", timeout=SPECIALIST_TIMEOUT)
+    creative = bounded(build_creative_agent(), "creative", SPECIALIST_TIMEOUT)
+    production = bounded(build_production_agent(), "production", SPECIALIST_TIMEOUT)
     # Research reaches the live web, so it is the slowest specialist.
     # Running it alongside the others keeps it off the critical path.
-    research = node(build_research_agent(), name="research", timeout=SPECIALIST_TIMEOUT)
+    research = bounded(build_research_agent(), "research", SPECIALIST_TIMEOUT)
     analysis_done = JoinNode(name="analysis_done")
-    scheduling = node(build_scheduling_agent(), name="scheduling", timeout=SCHEDULING_TIMEOUT)
-    finance = node(build_finance_agent(), name="finance", timeout=FINANCE_TIMEOUT)
-    synthesis = node(build_director_synthesizer(), name="director_synthesis", timeout=SYNTHESIS_TIMEOUT)
+    scheduling = bounded(build_scheduling_agent(), "scheduling", SCHEDULING_TIMEOUT)
+    finance = bounded(build_finance_agent(), "finance", FINANCE_TIMEOUT)
+    synthesis = bounded(build_director_synthesizer(), "director_synthesis", SYNTHESIS_TIMEOUT)
 
     return Workflow(
         name="prime_ai_production",
@@ -176,11 +197,11 @@ def build_recovery_workflow() -> Workflow:
     from agents.director import build_recovery_director
     from agents.specialists import build_continuity_agent
 
-    scheduling = node(build_scheduling_agent(), name="scheduling", timeout=SCHEDULING_TIMEOUT)
-    continuity = node(build_continuity_agent(), name="continuity", timeout=SPECIALIST_TIMEOUT)
+    scheduling = bounded(build_scheduling_agent(), "scheduling", SCHEDULING_TIMEOUT)
+    continuity = bounded(build_continuity_agent(), "continuity", SPECIALIST_TIMEOUT)
     replan_done = JoinNode(name="replan_done")
-    finance = node(build_finance_agent(), name="finance", timeout=FINANCE_TIMEOUT)
-    recovery = node(build_recovery_director(), name="recovery_director", timeout=SYNTHESIS_TIMEOUT)
+    finance = bounded(build_finance_agent(), "finance", FINANCE_TIMEOUT)
+    recovery = bounded(build_recovery_director(), "recovery_director", SYNTHESIS_TIMEOUT)
 
     return Workflow(
         name="prime_ai_recovery",

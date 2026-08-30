@@ -20,7 +20,7 @@ import config
 from api.deps import get_repo
 from domain.enums import AgentRole, AgentStatus, EventType, TaskStatus
 from domain.models import AgentInfo, AnalysisRun, Objective
-from orchestration import events
+from orchestration import events, resilient
 from orchestration.workflow import build_production_workflow
 from persistence import repository as repo_mod
 
@@ -34,6 +34,12 @@ USER_ID = "producer"
 # there for 22 minutes with no error and no way out short of restarting
 # the process.
 RUN_TIMEOUT_SECONDS = config.RUN_TIMEOUT_SECONDS
+
+
+
+def _readable_agent(agent_name: str) -> str:
+    """"finance_agent" -> "Finance". Used in text a producer reads."""
+    return agent_name.replace("_agent", "").replace("_", " ").strip().title()
 
 
 def _utcnow() -> datetime:
@@ -299,6 +305,7 @@ async def run_objective(
     repo.put(repo_mod.RUNS, run)
     _current_run_id = run.id
 
+    resilient.reset()  # a crashed run must not leak its timeouts into this one
     objective = Objective(project_id=current_project_id(), text=objective_text, status=TaskStatus.RUNNING)
     repo.put(repo_mod.OBJECTIVES, objective)
 
@@ -411,6 +418,13 @@ async def run_objective(
 
         _verify_claims_against_state(outputs)
 
+        # Which specialists ran out of time. A timeout no longer aborts
+        # the objective, so the run reaches this point with real results
+        # from everyone else - but a partial analysis that does not say it
+        # is partial is worse than one that failed outright, so this is
+        # carried into the run record and the blocking issues.
+        timed_out = resilient.timed_out_agents()
+
         assessment = outputs.get("director_synthesis") or {}
         plan = outputs.get("director_planner") or {}
 
@@ -429,6 +443,23 @@ async def run_objective(
             run.summary = str(assessment.get("summary", ""))
             issues = assessment.get("blocking_issues") or []
             run.blocking_issues = [str(i) for i in issues if isinstance(i, (str, int))]
+
+        if timed_out:
+            # First, because it qualifies everything else in the report.
+            run.blocking_issues = [
+                f"{_readable_agent(name)} ran out of time and did not report. "
+                f"This assessment is based on partial analysis."
+                for name in timed_out
+            ] + run.blocking_issues
+            events.emit(
+                current_project_id(),
+                EventType.TASK_FAILED,
+                f"Analysis completed WITHOUT {', '.join(_readable_agent(n) for n in timed_out)}. "
+                f"Everything else ran; treat those sections as incomplete.",
+                actor=AgentRole.STUDIO_DIRECTOR,
+                detail={"timed_out": timed_out},
+            )
+
         repo.put(repo_mod.RUNS, run)
         events.emit(
             current_project_id(),
