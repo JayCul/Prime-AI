@@ -171,3 +171,27 @@ def test_the_atomic_swap_rolls_back_on_failure(pg_repo):
         )
 
     assert pg_repo.count("keep", "pgtest-a") == 1, "a failed swap destroyed existing data"
+
+
+def test_closing_a_sqlite_repository_is_a_harmless_no_op(tmp_path):
+    """close() is called unconditionally on shutdown, so it must be safe
+    for the backend that holds nothing open."""
+    repo = Repository(db_path=tmp_path / "t.db")
+    repo.close()
+    repo.close()
+    # Still usable: SQLite connects per call.
+    repo.put("things", Doc(id="x", project_id="p"))
+    assert repo.get("things", "x", Doc) is not None
+
+
+@pg_only
+def test_closing_releases_the_pool_and_is_idempotent():
+    """psycopg_pool's workers are non-daemon threads. Leaving them
+    running made the interpreter wait on each at exit, warning
+    "couldn't stop thread ... within 5.0 seconds" - about 20s on a short
+    script, and on a container a slow shutdown during every deploy."""
+    repo = Repository(dsn=PG_URL)
+    assert repo._pool is not None
+    repo.close()
+    assert repo._pool is None
+    repo.close()  # must not raise

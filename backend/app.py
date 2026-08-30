@@ -18,7 +18,15 @@ from api.deps import bootstrap
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     bootstrap()  # create schema + seed Project Aurora (idempotent)
-    yield
+    try:
+        yield
+    finally:
+        # Release the Postgres pool. Its worker threads are non-daemon,
+        # so leaving them running makes shutdown hang for seconds, which
+        # on a container turns every deploy into a race against SIGKILL.
+        from api.deps import get_repo
+
+        get_repo().close()
 
 
 app = FastAPI(

@@ -202,10 +202,25 @@ contains `-pooler`, and a free project allows very few direct
 connections), and set it as `DATABASE_URL`. The schema is created on
 boot; there is nothing to migrate.
 
-Locally, leave `DATABASE_URL` unset and the app uses SQLite, so
-development needs no database server. The store is one small class with
-two dialects, so the two backends cannot drift: see
-`persistence/repository.py`.
+**Put the Render service and the Neon project in the same region.** This
+is a requirement, not a nicety. The store is chatty by design - one
+overview request issues 14 queries - so round-trip latency multiplies:
+
+| Round trip | One overview request |
+|---|---|
+| 180 ms (laptop to a hosted DB) | 2.5 s |
+| 20 ms (same continent) | 0.28 s |
+| 2 ms (same region) | 0.03 s |
+
+Measured, not estimated. At 180ms an analysis exceeded the whole-run
+ceiling and was cancelled; co-located it is unaffected.
+
+For the same reason, leave `DATABASE_URL` **unset locally** so the app
+uses SQLite. To exercise the Postgres path from a dev machine, set
+`PRIME_AI_TEST_DATABASE_URL` instead and run
+`pytest tests/test_postgres_backend.py`, which reaches the database only
+for the tests. The store is one small class with two dialects, so the
+backends cannot drift: see `persistence/repository.py`.
 
 A database is not an AI service, so this sits inside the rules'
 allowance for "non-AI third-party services (hosting, databases,

@@ -104,6 +104,29 @@ class Repository:
         finally:
             conn.close()
 
+    def close(self) -> None:
+        """Releases the Postgres pool.
+
+        Not optional housekeeping: psycopg_pool runs non-daemon worker
+        threads, so without this the interpreter waits on each one at
+        exit and warns "couldn't stop thread ... within 5.0 seconds".
+        Observed as a ~20s hang on a short script, and on a container
+        that is a slow shutdown during every deploy, which is how a
+        platform ends up sending SIGKILL mid-restart.
+
+        Safe to call more than once, and a no-op on SQLite, which holds
+        nothing open between calls.
+        """
+        pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.close()
+
+    def __enter__(self) -> "Repository":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def _upsert_sql(self) -> str:
         if self.is_postgres:
             return (
