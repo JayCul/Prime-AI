@@ -202,22 +202,52 @@ async def script_status() -> dict:
     }
 
 
-@router.delete("/")
+@router.delete("")
 async def clear_script() -> dict:
-    """Reverts to the bundled demo film.
+    """Puts the studio back on the bundled demo film.
 
-    A full reseed, not just clearing the text: the upload wiped Aurora's
-    scenes, cast, budget and constraints, so they have to come back or
-    the app would be left with no film at all.
+    Two bugs lived here, and either one alone was enough to make the
+    Remove button do nothing.
+
+    The path was registered as "/" under a "/api/script" prefix, so the
+    real route was "/api/script/" while the frontend called
+    "/api/script". FastAPI answered with a 307 to the slashed form, and a
+    browser will not follow a redirect on a CORS preflight, so the
+    request never arrived.
+
+    The body was also left behind by the move to one project per
+    screenplay. It reseeded Aurora, which was right when an upload
+    overwrote the single project and destroyed its data. Now an upload
+    creates its OWN project, so reseeding the demo does nothing to the
+    film actually in focus: the screenplay stayed loaded and the button
+    appeared dead even when the request did arrive.
+
+    Removing now means "stop working on this upload and go back to the
+    demo". The uploaded project is NOT deleted - it stays in the project
+    switcher with its analyses intact, because destroying someone's work
+    is not what a button labelled Remove should do.
     """
+    import config
+    from persistence import active_project
     from persistence.seed_aurora import seed
 
     repo = get_repo()
-    seed(repo, force=True)
+    project = repo.get(repo_mod.PROJECTS, current_project_id(), Project)
+
+    # Ensure the demo exists to go back to, without disturbing it if it
+    # is already there.
+    seed(repo)
+    active_project.clear()
+
     events.emit(
-        current_project_id(),
+        config.PROJECT_ID,
         EventType.PROJECT_CREATED,
-        "Reverted to the bundled Project Aurora demo.",
+        f"Switched back to the bundled Project Aurora demo"
+        + (f", leaving '{project.name}' in the project list." if project and not project.is_demo else "."),
         actor=AgentRole.STUDIO_DIRECTOR,
     )
-    return {"cleared": True, "restored": "Project Aurora"}
+    return {
+        "cleared": True,
+        "restored": "Project Aurora",
+        "kept_project": None if not project or project.is_demo else project.id,
+    }

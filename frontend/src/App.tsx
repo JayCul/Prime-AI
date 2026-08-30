@@ -163,6 +163,18 @@ export default function App() {
     }
   }, [running]);
 
+  // Everything on screen belongs to the old film, so pull the new one
+  // before the next render settles. Shared by the project switcher and by
+  // New Analysis, because uploading or removing a screenplay changes the
+  // active project just as much as picking one from the menu does.
+  const reloadForNewProject = () => {
+    setOverview(null);
+    refresh();
+    refreshAgents();
+    resetEvents();
+    setHistoryKey((k) => k + 1);
+  };
+
   const onCancel = async () => {
     try {
       await cancelObjective();
@@ -271,15 +283,7 @@ export default function App() {
                   : "Loading project"
               }
               running={running}
-              onSwitched={() => {
-                // Everything on screen belongs to the old film, so pull
-                // the new one before the next render settles.
-                setOverview(null);
-                refresh();
-                refreshAgents();
-                resetEvents();
-                setHistoryKey((k) => k + 1);
-              }}
+              onSwitched={reloadForNewProject}
             />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -366,6 +370,7 @@ export default function App() {
                     setRunning(true);
                     setHistoryKey((k) => k + 1);
                   }}
+                  onProjectChanged={reloadForNewProject}
                 />
               }
             />

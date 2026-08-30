@@ -25,7 +25,24 @@ from persistence import repository as repo_mod
 
 router = APIRouter(prefix="/api/crisis", tags=["crisis"])
 
-CRISIS_CONSTRAINT_IDS = ("crisis_actor", "crisis_location", "crisis_weather")
+_CRISIS_KINDS = ("crisis_actor", "crisis_location", "crisis_weather")
+
+
+def _crisis_id(kind: str, project_id: str) -> str:
+    """Crisis constraint ids must carry their project.
+
+    The documents table is keyed by (collection, id), so fixed ids like
+    "crisis_actor" collide across films: simulating a crisis on a second
+    project overwrote the first project's row, and clearing one deleted
+    the other's. Demonstrated directly against the repository - after
+    two projects wrote id "crisis_actor", the first had zero constraints
+    and the second had one. Same defect the agent roster had.
+    """
+    return f"{project_id}_{kind}"
+
+
+def _crisis_ids(project_id: str) -> tuple[str, ...]:
+    return tuple(_crisis_id(kind, project_id) for kind in _CRISIS_KINDS)
 
 
 def _current_schedule(repo) -> Schedule | None:
@@ -37,7 +54,8 @@ def _current_schedule(repo) -> Schedule | None:
 async def crisis_status() -> dict:
     repo = get_repo()
     constraints = repo.list(repo_mod.CONSTRAINTS, ProductionConstraint, project_id=current_project_id())
-    active = [c for c in constraints if c.id in CRISIS_CONSTRAINT_IDS and c.active]
+    ids = _crisis_ids(current_project_id())
+    active = [c for c in constraints if c.id in ids and c.active]
     schedule = _current_schedule(repo)
     return {
         "crisis_active": bool(active),
@@ -84,7 +102,7 @@ async def simulate_crisis() -> dict:
         repo.put(
             repo_mod.CONSTRAINTS,
             ProductionConstraint(
-                id="crisis_actor",
+                id=_crisis_id("crisis_actor", current_project_id()),
                 project_id=current_project_id(),
                 kind=ConstraintKind.ACTOR_AVAILABILITY,
                 description=f"{lead.actor_name} is no longer available on {target_date.isoformat()} "
@@ -108,7 +126,7 @@ async def simulate_crisis() -> dict:
         repo.put(
             repo_mod.CONSTRAINTS,
             ProductionConstraint(
-                id="crisis_location",
+                id=_crisis_id("crisis_location", current_project_id()),
                 project_id=current_project_id(),
                 kind=ConstraintKind.LOCATION_AVAILABILITY,
                 description=f"{location.name} is released to another production from "
@@ -129,7 +147,7 @@ async def simulate_crisis() -> dict:
     repo.put(
         repo_mod.CONSTRAINTS,
         ProductionConstraint(
-            id="crisis_weather",
+            id=_crisis_id("crisis_weather", current_project_id()),
             project_id=current_project_id(),
             kind=ConstraintKind.WEATHER,
             description=f"Severe weather forecast for {target_date.isoformat()}, affecting exterior "
@@ -162,7 +180,8 @@ async def simulate_crisis() -> dict:
 async def clear_crisis() -> dict:
     """Removes the injected disruption, for re-running the demo."""
     repo = get_repo()
-    for cid in CRISIS_CONSTRAINT_IDS:
+    # Scoped, or clearing one film's crisis deletes another film's.
+    for cid in _crisis_ids(current_project_id()):
         repo.delete(repo_mod.CONSTRAINTS, cid)
     return {"cleared": True}
 

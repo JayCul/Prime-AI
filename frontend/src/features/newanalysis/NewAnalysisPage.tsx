@@ -7,9 +7,14 @@ const DEFAULT_OBJECTIVE = "Prepare this film for production.";
 export default function NewAnalysisPage({
   running,
   onStarted,
+  onProjectChanged,
 }: {
   running: boolean;
   onStarted: () => void;
+  /** Uploading or removing a screenplay changes which project is in
+   *  focus, so the shell has to reload with it. Without this the header
+   *  kept showing the removed film's name against the demo's data. */
+  onProjectChanged: () => void;
 }) {
   const [script, setScript] = useState<ScriptStatus | null>(null);
   const [objective, setObjective] = useState(DEFAULT_OBJECTIVE);
@@ -36,6 +41,7 @@ export default function NewAnalysisPage({
       const result = await uploadScript(file);
       setNotice(`Loaded ${result.filename} (${result.characters.toLocaleString()} characters).`);
       await refresh();
+      onProjectChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -55,6 +61,7 @@ export default function NewAnalysisPage({
       setNotice(`Loaded ${result.characters.toLocaleString()} characters.`);
       setPasted("");
       await refresh();
+      onProjectChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -70,6 +77,7 @@ export default function NewAnalysisPage({
       setChosenFile(null);
       setNotice("Screenplay removed. Back to the bundled Project Aurora demo.");
       await refresh();
+      onProjectChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
