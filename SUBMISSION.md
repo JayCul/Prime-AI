@@ -5,6 +5,13 @@ sections into the corresponding fields.
 
 ---
 
+## Elevator pitch
+
+> An autonomous film studio. Give it a screenplay, get a shooting
+> schedule, a budget, and an honest list of what is still missing.
+
+---
+
 ## Inspiration
 
 Pre-production is where films quietly die. A screenplay has to become a
@@ -65,6 +72,8 @@ START -> director_planner -> script_ingest -> persist_breakdown
   the UI as it happens rather than appearing when everything finishes.
 - React 19 + TypeScript, SQLite locally and Postgres in deployment behind
   one repository interface.
+- Deployed on **Cloud Run** with a frontend on Netlify and a Neon
+  Postgres co-located in the same region.
 
 ## Data sources
 
@@ -110,6 +119,14 @@ state, before and after: 5% ready and wrong, then 40% ready and right.
 Found three times — agent rosters, crisis constraints, accumulating risks
 — and now has a test file dedicated to catching the fourth.
 
+**A free container could not run the agents at all.** Deployed to a
+0.1-CPU instance, an identical single Gemini call took 2.3x longer than
+local and the Studio Director's planner blew past its 90-second budget,
+so the platform recycled the container mid-analysis. It was tempting to
+blame memory: resident memory turned out to be flat at 142.7MB of 512
+throughout, and the fix was moving to Cloud Run, where the same call
+takes 1.14s and a full analysis finishes in 234 seconds.
+
 ## Accomplishments we're proud of
 
 The honesty principle, enforced in code rather than asserted in a README.
@@ -122,6 +139,15 @@ practice:
 > was not persisted, so the saved budget is authoritative.
 
 Most agent demos would have shown the $41,800 and nobody would have known.
+
+## Using it with other people
+
+The hosted demo is one deployment that several people open at once. Each
+browser gets an anonymous workspace id, so uploaded screenplays are
+private to whoever uploaded them, without anyone creating an account.
+The bundled demo film stays shared, and one analysis runs at a time,
+which is honest on a single vCPU where two would make both too slow to
+finish.
 
 ## What we learned
 
@@ -142,8 +168,8 @@ first AD can work the same board.
 
 `google-adk` · Gemini 2.5 Pro · Gemini 2.5 Flash · Vertex AI ·
 `parallel-web` (Parallel Search API) · FastAPI · Server-Sent Events ·
-Python · React 19 · TypeScript · Vite · Postgres (Neon) · SQLite ·
-Render · Netlify
+Python · React 19 · TypeScript · Vite · Google Cloud Run ·
+Postgres (Neon) · SQLite · Netlify
 
 ---
 
@@ -158,7 +184,8 @@ Render · Netlify
 | No non-Google AI models, frameworks or APIs at runtime | verified against both dependency files |
 | Newly created within the contest period | first commit 28 Aug 2026 |
 | Platform: web | React app, deployed |
-| Hosted project URL | **you must deploy and paste it** |
+| Google Cloud used at runtime | Vertex AI (Gemini) and Cloud Run |
+| Hosted project URL | https://prymeai.netlify.app |
 | Demo video, max 3 minutes, YouTube or Vimeo, English | **you must record it** |
 | Text description | this document |
 
