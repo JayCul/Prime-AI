@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import config
-from api import crisis, projects, script_upload, stream
+from api import crisis, projects, script_upload, stream, visitor
 from api.deps import bootstrap
 
 
@@ -36,6 +36,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Reads the anonymous workspace id off every request before anything
+# else runs, so a background analysis started by that request inherits it
+# through the copied context.
+app.middleware("http")(visitor.visitor_middleware)
+
 # Defaults to permissive, because a deploy preview's hostname is not known
 # in advance and the app sends no cookies or auth headers. Set
 # PRIME_AI_ALLOWED_ORIGINS to a comma-separated list to lock it down.
@@ -44,6 +49,7 @@ app.add_middleware(
     allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
 

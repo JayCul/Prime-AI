@@ -141,6 +141,33 @@ truck. The Continuity Agent runs during crisis recovery rather than the
 first analysis, so to see it caught: run the analysis, then
 **Simulate production crisis**, then **Run agent recovery**.
 
+## Several people at once
+
+The hosted demo is one deployment that more than one person opens. Each
+browser generates an anonymous workspace id, kept in localStorage and
+sent as a header, so uploads are private to whoever made them and the
+project switcher lists your films plus the shared demo.
+
+No accounts, because an account would be a lot of machinery for a demo
+nobody wants to sign into. The id names a workspace, not a person: it is
+generated in the browser, tied to nothing about you, and grants nothing.
+It separates people who are cooperating, not people who are not.
+
+A header rather than a cookie: a cookie would travel cross-origin from
+Netlify to Cloud Run, which needs credentialed CORS, which rules out the
+wildcard origin that keeps deploy previews working.
+
+Two things are deliberately still shared, and worth knowing:
+
+- **The bundled demo film.** Everyone sees Project Aurora, and analysing
+  it updates it for everyone. Uploading your own screenplay gives you a
+  private project; `reset-demo` restores Aurora without touching uploads.
+- **One analysis at a time.** The runner allows a single run per
+  deployment, and the service is pinned to one instance. A second person
+  starting one while yours is running is told so rather than queued.
+  Correct on a single vCPU, where two concurrent analyses would make
+  both slow enough to hit their timeouts.
+
 ## The crisis demo
 
 1. Run an analysis so a real schedule exists

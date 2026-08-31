@@ -383,6 +383,11 @@ class AnalysisRun(Base):
 
 
 class Project(Base):
+    # Which anonymous workspace uploaded this. The bundled demo is owned
+    # by the shared workspace and visible to everyone; a screenplay
+    # someone uploads is listed only for them, so several people can use
+    # the hosted demo at once without seeing each other's films.
+    owner_id: str = "shared"
     name: str
     codename: str = ""
     genre: str = ""

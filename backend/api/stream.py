@@ -70,8 +70,18 @@ async def list_events(limit: int = 200) -> list[dict]:
 
 
 @router.get("/stream")
-async def stream():
-    """Server-Sent Events: every agent event, as it happens."""
+async def stream(visitor: str = ""):
+    """Server-Sent Events: every agent event, as it happens.
+
+    Takes the workspace id from the query string because EventSource
+    cannot send custom headers. Without it the stream would run as the
+    shared workspace and replay the demo's events into someone's private
+    one.
+    """
+    from api import visitor as visitor_ctx
+
+    if visitor:
+        visitor_ctx.set_current(visitor)
 
     async def publisher():
         queue = events.subscribe()

@@ -25,11 +25,21 @@ import config
 from persistence import repository as repo_mod
 
 APP_STATE = "app_state"
-_SINGLETON_ID = "app_state"
+
+
+def _state_id(visitor: str) -> str:
+    """One active-project record per visitor.
+
+    This was a single global row, which is where all of the cross-visitor
+    interference came from: one person uploading a screenplay changed
+    what everyone else was looking at, because "which project is active"
+    was one value for the whole deployment.
+    """
+    return f"app_state:{visitor}"
 
 
 class AppState(BaseModel):
-    id: str = Field(default=_SINGLETON_ID)
+    id: str
     active_project_id: str = config.PROJECT_ID
 
 
@@ -43,8 +53,10 @@ def current_project_id() -> str:
     from api.deps import get_repo
     from domain.models import Project
 
+    from api import visitor
+
     repo = get_repo()
-    state = repo.get(APP_STATE, _SINGLETON_ID, AppState)
+    state = repo.get(APP_STATE, _state_id(visitor.current()), AppState)
     candidate = state.active_project_id if state else config.PROJECT_ID
 
     if repo.get(repo_mod.PROJECTS, candidate, Project) is not None:
@@ -53,9 +65,13 @@ def current_project_id() -> str:
 
 
 def set_current_project_id(project_id: str) -> None:
+    from api import visitor
     from api.deps import get_repo
 
-    get_repo().put(APP_STATE, AppState(active_project_id=project_id))
+    get_repo().put(
+        APP_STATE,
+        AppState(id=_state_id(visitor.current()), active_project_id=project_id),
+    )
 
 
 def clear() -> None:

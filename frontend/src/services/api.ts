@@ -17,8 +17,38 @@ export const POLL = {
   page: 5000,
 } as const;
 
+/** An anonymous workspace id, so several people can use the hosted demo
+ *  at once without seeing or overwriting each other's films.
+ *
+ *  Stored rather than generated per load, so a refresh keeps you in your
+ *  own workspace. Sent as a header, not a cookie: a cookie would have to
+ *  travel cross-origin from Netlify to Cloud Run, which requires
+ *  credentialed CORS and rules out the wildcard origin that keeps deploy
+ *  previews working. */
+const VISITOR_KEY = "prime-ai.visitor";
+
+function visitorId(): string {
+  try {
+    let id = localStorage.getItem(VISITOR_KEY);
+    if (!id) {
+      id = (crypto.randomUUID?.() ?? String(Math.random()).slice(2)).replace(/-/g, "");
+      localStorage.setItem(VISITOR_KEY, id);
+    }
+    return id;
+  } catch {
+    // Private windows and blocked storage both throw. Falling back to a
+    // per-session id is worse than a persistent one but far better than
+    // sharing a workspace with every other visitor.
+    return "session";
+  }
+}
+
+export function authHeaders(): Record<string, string> {
+  return { "X-Prime-AI-Visitor": visitorId() };
+}
+
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`);
+  const res = await fetch(`${BASE}${path}`, { headers: authHeaders() });
   if (!res.ok) throw new Error(`${path} failed: HTTP ${res.status}`);
   return res.json() as Promise<T>;
 }
@@ -50,7 +80,7 @@ export const getProjects = () =>
   getJson<{ active_project_id: string; projects: ProjectSummary[] }>(`/api/projects`);
 
 export async function activateProject(projectId: string) {
-  const res = await fetch(`${BASE}/api/projects/${projectId}/activate`, { method: "POST" });
+  const res = await fetch(`${BASE}/api/projects/${projectId}/activate`, { method: "POST", headers: authHeaders() });
   if (!res.ok) {
     // 409 while a run is in flight carries an explanation worth showing.
     const detail = await res.json().catch(() => null);
@@ -62,7 +92,7 @@ export async function activateProject(projectId: string) {
 export async function submitObjective(text: string) {
   const res = await fetch(`${BASE}/api/objectives`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ text }),
   });
   if (!res.ok) throw new Error(`objective failed: HTTP ${res.status}`);
@@ -75,7 +105,10 @@ export async function submitObjective(text: string) {
  * history on connect, so a dropped connection self-heals.
  */
 export function subscribeToEvents(onEvent: (event: AgentEvent) => void): () => void {
-  const source = new EventSource(`${BASE}/api/stream`);
+  // EventSource cannot send custom headers, so the workspace id travels
+  // as a query parameter here. Without it the stream would replay the
+  // shared workspace's events into someone's private one.
+  const source = new EventSource(`${BASE}/api/stream?visitor=${encodeURIComponent(visitorId())}`);
   source.addEventListener("agent", (e) => {
     try {
       onEvent(JSON.parse((e as MessageEvent).data) as AgentEvent);
@@ -113,7 +146,7 @@ export const getRuns = () => getJson<AnalysisRun[]>(`/api/runs`);
 export const getScriptStatus = () => getJson<ScriptStatus>(`/api/script/status`);
 
 export async function cancelObjective() {
-  const res = await fetch(`${BASE}/api/objectives/cancel`, { method: "POST" });
+  const res = await fetch(`${BASE}/api/objectives/cancel`, { method: "POST", headers: authHeaders() });
   if (!res.ok) throw new Error(`cancel failed: HTTP ${res.status}`);
   return res.json() as Promise<{ cancelled: boolean }>;
 }
@@ -121,7 +154,13 @@ export async function cancelObjective() {
 export async function uploadScript(file: File) {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${BASE}/api/script/upload`, { method: "POST", body: form });
+  // Headers, but NOT Content-Type: the browser must set that itself so
+  // the multipart boundary is correct.
+  const res = await fetch(`${BASE}/api/script/upload`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     // FastAPI puts the human-readable reason in `detail`; surfacing it is
@@ -132,7 +171,7 @@ export async function uploadScript(file: File) {
 }
 
 export async function clearScript() {
-  const res = await fetch(`${BASE}/api/script`, { method: "DELETE" });
+  const res = await fetch(`${BASE}/api/script`, { method: "DELETE", headers: authHeaders() });
   if (!res.ok) throw new Error(`clear failed: HTTP ${res.status}`);
   return res.json();
 }
@@ -163,7 +202,7 @@ export const getCrisisStatus = () => getJson<CrisisStatus>(`/api/crisis/status`)
 export async function resolveDecision(id: string, approved: boolean, note = "") {
   const res = await fetch(`${BASE}/api/decisions/${id}/resolve`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ approved, note }),
   });
   if (!res.ok) throw new Error(`resolve failed: HTTP ${res.status}`);
@@ -171,26 +210,26 @@ export async function resolveDecision(id: string, approved: boolean, note = "") 
 }
 
 export async function simulateCrisis() {
-  const res = await fetch(`${BASE}/api/crisis/simulate`, { method: "POST" });
+  const res = await fetch(`${BASE}/api/crisis/simulate`, { method: "POST", headers: authHeaders() });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body?.detail || `Crisis failed (HTTP ${res.status})`);
   return body as { day_number: number; date: string; disruptions: string[]; affected_scenes: number[] };
 }
 
 export async function startRecovery() {
-  const res = await fetch(`${BASE}/api/recovery`, { method: "POST" });
+  const res = await fetch(`${BASE}/api/recovery`, { method: "POST", headers: authHeaders() });
   if (!res.ok) throw new Error(`recovery failed: HTTP ${res.status}`);
   return res.json() as Promise<{ accepted: boolean; reason?: string }>;
 }
 
 export async function clearCrisis() {
-  const res = await fetch(`${BASE}/api/crisis/clear`, { method: "POST" });
+  const res = await fetch(`${BASE}/api/crisis/clear`, { method: "POST", headers: authHeaders() });
   if (!res.ok) throw new Error(`clear failed: HTTP ${res.status}`);
   return res.json();
 }
 
 export async function resetDemo() {
-  const res = await fetch(`${BASE}/api/crisis/reset-demo`, { method: "POST" });
+  const res = await fetch(`${BASE}/api/crisis/reset-demo`, { method: "POST", headers: authHeaders() });
   if (!res.ok) throw new Error(`reset failed: HTTP ${res.status}`);
   return res.json();
 }
@@ -198,7 +237,7 @@ export async function resetDemo() {
 export async function pasteScript(text: string, title = "Pasted screenplay") {
   const res = await fetch(`${BASE}/api/script/paste`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ text, title }),
   });
   const body = await res.json().catch(() => ({}));

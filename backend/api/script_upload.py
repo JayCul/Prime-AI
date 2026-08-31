@@ -145,8 +145,13 @@ def _apply_screenplay(text: str, source_name: str) -> dict:
     """
     repo = get_repo()
 
+    from api import visitor
+
     title = _readable_title(source_name)
     project = Project(
+        # Owned by whoever uploaded it, so the hosted demo can be used by
+        # several people at once without them seeing each other's films.
+        owner_id=visitor.current(),
         name=title,
         codename=title.upper(),
         screenplay_text=text,

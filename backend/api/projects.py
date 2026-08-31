@@ -96,8 +96,18 @@ async def list_projects() -> dict:
     declaration order, so a literal path registered after a catch-all
     parameter would never be reached.
     """
+    from api import visitor
+
     repo = get_repo()
-    projects = repo.list(repo_mod.PROJECTS, Project)
+    me = visitor.current()
+    # Your own films, plus the shared demo. Someone else's uploaded
+    # screenplay is not listed for you, which is what lets several people
+    # use the hosted demo at the same time.
+    projects = [
+        p
+        for p in repo.list(repo_mod.PROJECTS, Project)
+        if p.owner_id == me or p.is_demo or p.owner_id == visitor.ANONYMOUS
+    ]
     active = active_project.current_project_id()
 
     rows = []
