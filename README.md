@@ -215,6 +215,25 @@ overview request issues 14 queries - so round-trip latency multiplies:
 Measured, not estimated. At 180ms an analysis exceeded the whole-run
 ceiling and was cancelled; co-located it is unaffected.
 
+Every Render region has an exact Neon match except London, which has no
+Render counterpart, and a Neon project's region cannot be changed after
+it is created:
+
+| Render | Neon |
+|---|---|
+| Virginia | `aws-us-east-1` |
+| Ohio | `aws-us-east-2` |
+| Oregon | `aws-us-west-2` |
+| Frankfurt | `aws-eu-central-1` |
+| Singapore | `aws-ap-southeast-1` |
+
+This deployment uses **Virginia** on both sides.
+
+Unrelated to region, and more visible than any of it: a free Render
+instance sleeps after about 15 minutes idle and takes roughly 50 seconds
+to answer the first request afterwards. Worth saying so wherever you
+share the link, because a cold start reads as a broken app.
+
 For the same reason, leave `DATABASE_URL` **unset locally** so the app
 uses SQLite. To exercise the Postgres path from a dev machine, set
 `PRIME_AI_TEST_DATABASE_URL` instead and run
