@@ -186,7 +186,50 @@ looking at the other.
 Backend on **Render** (`render.yaml`), frontend on **Netlify**
 (`netlify.toml`). Both files are committed and contain no secrets.
 
-### Backend (Render)
+### Backend (Google Cloud Run)
+
+`backend/Dockerfile` builds it; one command deploys it:
+
+```bash
+cd backend
+gcloud run deploy prime-ai-backend --source .   --region us-east1 --allow-unauthenticated   --service-account prime-ai-backend@<project>.iam.gserviceaccount.com   --cpu 1 --memory 1Gi --no-cpu-throttling --max-instances 1
+```
+
+Four flags carry real weight:
+
+- **`--no-cpu-throttling`.** Cloud Run normally allocates CPU only while
+  a request is being handled. An analysis is a background task started by
+  a POST that returns immediately, so without this the work is frozen the
+  moment the response is sent.
+- **`--max-instances 1`.** The runner holds "an analysis is in progress"
+  in process memory. A second instance would have its own copy and could
+  start a concurrent run neither knows about.
+- **`--service-account`.** On Cloud Run the service *is* the identity, so
+  Application Default Credentials work with no key file at all. Nothing
+  like `GOOGLE_CREDENTIALS_JSON` is needed here; it exists only for hosts
+  that cannot attach an identity.
+- **`--memory 1Gi`.** Measured at 142MB during a full run, so this is
+  headroom rather than a requirement.
+
+Set `DATABASE_URL`, `PARALLEL_API_KEY` and `PRIME_AI_ALLOWED_ORIGINS`
+with `--env-vars-file` so secrets never appear in shell history.
+
+### Why not Render's free tier
+
+Recorded because it cost real time to establish. The free instance gives
+0.1 CPU, and while Gemini calls are network-bound, ADK does substantial
+local work between them. Measured on the deployed instance: an identical
+single Gemini call took **2.3x longer than local**, and the Studio
+Director's planner **exceeded its 90-second budget** where it takes
+15-20s locally. The container was then recycled mid-analysis.
+
+What it was *not*, each ruled out by measurement rather than argument:
+memory held flat at **142.7MB of 512** throughout, concurrency was
+already **1**, and a single Gemini call in that same container succeeded
+in 3.5s. `render.yaml` is kept in the repository and still works for
+serving the API; it simply cannot complete an analysis.
+
+### Backend (Render, alternative)
 
 New > Blueprint, point it at this repository, then set the values marked
 `sync: false`:

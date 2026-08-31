@@ -1,0 +1,21 @@
+# Never ship secrets or local state into the image.
+.env
+.env.*
+!.env.example
+*.key
+service-account*.json
+
+# Local database and virtualenv: recreated or irrelevant in the container.
+prime_ai.*
+!prime_ai.py
+*.db
+*.db-journal
+*.sqlite*
+.venv/
+venv/
+
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+spikes/

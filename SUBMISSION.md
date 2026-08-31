@@ -169,9 +169,9 @@ for this purpose, and exercises every stage: upload it on New analysis.
 It also carries a planted continuity error for the recovery flow to
 catch.
 
-Note the backend runs on a free Render instance, which sleeps after
-about 15 minutes idle. The first request can take ~50 seconds to wake
-it; it is not broken.
+The backend is on Cloud Run and scales to zero, so the very first
+request after a quiet spell takes a few seconds to start the container.
+The interface says so while it happens rather than looking broken.
 
 ### Where Parallel is used at runtime
 

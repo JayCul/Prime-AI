@@ -16,7 +16,7 @@
   # than only in the runtime environment. Kept in the repo because a
   # backend URL is not a secret, and it makes the build reproducible for
   # anyone who clones this - override it in Netlify's UI for a fork.
-  VITE_BACKEND_URL = "https://prime-ai-backend-g3dw.onrender.com"
+  VITE_BACKEND_URL = "https://prime-ai-backend-h3qtfobe4q-ue.a.run.app"
 
 # Prime AI is a single-page app using client-side routing. Without this,
 # any URL other than "/" returns 404 on a hard refresh or a shared link:
