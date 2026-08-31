@@ -53,6 +53,55 @@ app.include_router(script_upload.router)
 app.include_router(crisis.router)
 
 
+def _container_memory() -> dict:
+    """Resident memory and the cgroup limit, read from inside.
+
+    Guessing at memory from a laptop is useless: the local process peaked
+    at 140MB on Windows while the container died repeatedly. These are
+    Linux-only files, so this returns nothing useful in development,
+    which is fine - it exists for the deployed instance.
+    """
+    out: dict = {}
+    try:
+        with open("/proc/self/status") as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    out["rss_mb"] = round(int(line.split()[1]) / 1024, 1)
+                    break
+    except OSError:
+        pass
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            raw = open(path).read().strip()
+            if raw.isdigit():
+                limit = int(raw)
+                if limit < (1 << 62):  # "max" shows as an absurd number
+                    out["limit_mb"] = round(limit / 1024 / 1024, 1)
+            break
+        except OSError:
+            continue
+    if "rss_mb" in out and "limit_mb" in out:
+        out["used_percent"] = round(out["rss_mb"] / out["limit_mb"] * 100, 1)
+    return out
+
+
+@app.get("/health/runtime")
+async def health_runtime() -> dict:
+    """What the container is actually doing, as opposed to configured to
+    do. Added because an analysis kept killing the instance with no
+    Python error, and every hypothesis about why was unfalsifiable from
+    outside."""
+    from orchestration import runner
+
+    return {
+        "max_concurrency": config.MAX_CONCURRENCY,
+        "run_timeout_seconds": config.RUN_TIMEOUT_SECONDS,
+        "objective_running": runner.is_running(),
+        "memory": _container_memory(),
+        "database": "postgres" if config.DATABASE_URL else "sqlite",
+    }
+
+
 @app.get("/health/vertex")
 async def health_vertex() -> dict:
     """Proves Vertex works IN THIS CONTAINER, with one tiny call.
