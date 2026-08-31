@@ -162,6 +162,17 @@ Render · Netlify
 | Demo video, max 3 minutes, YouTube or Vimeo, English | **you must record it** |
 | Text description | this document |
 
+### For a judge with no screenplay to hand
+
+`samples/the-drowned-bell.txt` in this repository is original, written
+for this purpose, and exercises every stage: upload it on New analysis.
+It also carries a planted continuity error for the recovery flow to
+catch.
+
+Note the backend runs on a free Render instance, which sleeps after
+about 15 minutes idle. The first request can take ~50 seconds to wake
+it; it is not broken.
+
 ### Where Parallel is used at runtime
 
 For a judge checking the partner requirement quickly:

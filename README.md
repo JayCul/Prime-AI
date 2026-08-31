@@ -122,6 +122,25 @@ The bundled demo (Project Aurora) is a project like any other and survives
 uploads. `POST /api/crisis/reset-demo` restores it without touching films
 you have uploaded.
 
+## Try it
+
+`samples/the-drowned-bell.txt` is an original screenplay written for
+testing, so anyone can exercise the whole pipeline without supplying
+their own script. Upload it on **New analysis**.
+
+It is built to give the agents real material: seven scenes across three
+locations, a night exterior on water, an underwater sequence, and a
+practical rain effect. Measured on a real run: 7 scenes, 3 characters, a
+3-day schedule that groups both reservoir days together and leaves the
+caravan interior for its own day, and three risks including "electrical
+hazards near water at night".
+
+It also contains a deliberate continuity error. Nora is established as
+not having driven since an accident, and the final scene has her drive a
+truck. The Continuity Agent runs during crisis recovery rather than the
+first analysis, so to see it caught: run the analysis, then
+**Simulate production crisis**, then **Run agent recovery**.
+
 ## The crisis demo
 
 1. Run an analysis so a real schedule exists
