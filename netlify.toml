@@ -5,10 +5,18 @@
 [build]
   base = "frontend"
   command = "npm run build"
-  publish = "frontend/dist"
+  # Relative to `base`, NOT to the repository root. This said
+  # "frontend/dist", which resolved to frontend/frontend/dist and failed
+  # every deploy with a missing publish directory.
+  publish = "dist"
 
 [build.environment]
   NODE_VERSION = "20"
+  # Vite inlines this at BUILD time, so it has to be present here rather
+  # than only in the runtime environment. Kept in the repo because a
+  # backend URL is not a secret, and it makes the build reproducible for
+  # anyone who clones this - override it in Netlify's UI for a fork.
+  VITE_BACKEND_URL = "https://prime-ai-backend-g3dw.onrender.com"
 
 # Prime AI is a single-page app using client-side routing. Without this,
 # any URL other than "/" returns 404 on a hard refresh or a shared link:
