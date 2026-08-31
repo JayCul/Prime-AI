@@ -102,8 +102,11 @@ export default function NewAnalysisPage({
     }
   };
 
+  // Wider than it was, but still bounded: this page is a form, and a
+  // single-column text input running the full 1700px of a desktop panel
+  // is harder to use, not easier.
   return (
-    <div className="grid" style={{ gap: 16, maxWidth: 780 }}>
+    <div className="grid" style={{ gap: 16, maxWidth: 1100 }}>
       <div className="panel">
         <p className="panel-title">1 · Screenplay</p>
 

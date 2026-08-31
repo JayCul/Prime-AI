@@ -46,7 +46,7 @@ export default function SchedulePage() {
     );
 
   return (
-    <div className="grid" style={{ gap: 16, maxWidth: 940 }}>
+    <div className="grid" style={{ gap: 16 }}>
       <div className="panel">
         <p className="panel-title">
           Schedule v{data.version} · {data.days.length} shooting days

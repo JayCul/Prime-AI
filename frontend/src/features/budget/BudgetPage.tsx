@@ -31,7 +31,7 @@ export default function BudgetPage({ overview }: { overview: ProjectOverview | n
   const pct = budget_derived ? Math.round(budget_derived.utilization * 100) : 0;
 
   return (
-    <div className="grid" style={{ gap: 16, maxWidth: 860 }}>
+    <div className="grid" style={{ gap: 16 }}>
       <div className="panel">
         <p className="panel-title">
           Projected total {budget.is_estimate && "· estimate, not a quote"}

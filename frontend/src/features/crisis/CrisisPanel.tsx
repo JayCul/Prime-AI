@@ -82,7 +82,7 @@ export default function CrisisPanel({
   const active = status?.crisis_active;
 
   return (
-    <div className="grid" style={{ gap: 16, maxWidth: 780 }}>
+    <div className="grid" style={{ gap: 16, maxWidth: 1100 }}>
       <div className="panel" style={active ? { borderColor: "rgba(242,85,91,0.45)" } : undefined}>
         <p className="panel-title" style={active ? { color: "var(--red-bright)" } : undefined}>
           {active ? "Production disruption active" : "Production crisis simulation"}

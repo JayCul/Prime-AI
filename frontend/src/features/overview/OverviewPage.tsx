@@ -89,7 +89,7 @@ export default function OverviewPage({
       <div className="stack-main">
         <div className="panel">
           <p className="panel-title">{project.codename}</p>
-          <p style={{ margin: "0 0 16px", color: "var(--text-muted)", lineHeight: 1.65, maxWidth: 620 }}>
+          <p className="prose" style={{ margin: "0 0 16px", lineHeight: 1.65 }}>
             {project.logline}
           </p>
 

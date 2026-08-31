@@ -48,7 +48,7 @@ export default function DecisionsPage({ onResolved }: { onResolved?: () => void 
     );
 
   return (
-    <div className="grid" style={{ gap: 14, maxWidth: 880 }}>
+    <div className="grid" style={{ gap: 14 }}>
       {decisions.map((d) => {
         const pending = d.status === "awaiting_approval";
         return (

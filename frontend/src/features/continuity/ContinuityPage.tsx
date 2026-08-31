@@ -15,7 +15,7 @@ export default function ContinuityPage() {
     return <div className="empty">No continuity issues found. The Continuity Agent has not run yet.</div>;
 
   return (
-    <div className="grid" style={{ gap: 14, maxWidth: 900 }}>
+    <div className="grid" style={{ gap: 14 }}>
       {issues.map((issue) => (
         <div key={issue.id} className="panel">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}>

@@ -67,15 +67,7 @@ export default function AgentsPage({ events, agents }: { events: AgentEvent[]; a
         {director && (
           <div>
             <p className="panel-title">Orchestrator</p>
-            <p
-              style={{
-                fontSize: 12.5,
-                color: "var(--text-muted)",
-                lineHeight: 1.6,
-                margin: "0 0 12px",
-                maxWidth: 620,
-              }}
-            >
+            <p className="prose" style={{ fontSize: 12.5, margin: "0 0 12px" }}>
               You give the Studio Director an objective. It decides which specialists the
               job needs, calls them, and reconciles what they report into one answer.
             </p>
@@ -84,15 +76,7 @@ export default function AgentsPage({ events, agents }: { events: AgentEvent[]; a
         )}
         <div>
           <p className="panel-title">Specialists</p>
-          <p
-            style={{
-              fontSize: 12.5,
-              color: "var(--text-muted)",
-              lineHeight: 1.6,
-              margin: "0 0 12px",
-              maxWidth: 620,
-            }}
-          >
+          <p className="prose" style={{ fontSize: 12.5, margin: "0 0 12px" }}>
             Each one owns a single craft and is summoned only when the work calls for it.
             They read and write the same project state, so what they claim here is what
             the rest of the application shows.

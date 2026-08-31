@@ -18,20 +18,20 @@ export function StatusPills({
   running: boolean;
   backendUp: boolean | null;
   /** Polls are failing, but not yet for long enough to mean broken.
-   *  The backend runs on a free instance that sleeps after ~15 minutes
-   *  and takes about 50 seconds to wake, so the first person to open the
-   *  link after a quiet spell sees every request fail. Telling them the
-   *  backend is unreachable reads as "this app is broken" when the true
-   *  answer is "wait twenty seconds". */
+   *  The backend is a Google Cloud Run service that scales to zero when
+   *  idle and takes about 50 seconds to come back, so the first person to
+   *  open the link after a quiet spell sees every request fail. Telling
+   *  them the backend is unreachable reads as "this app is broken" when
+   *  the true answer is "wait twenty seconds". */
   waking?: boolean;
 }) {
   return (
     <>
       {backendUp === false &&
         (waking ? (
-          <span className="pill working" title="Free instances sleep when idle">
+          <span className="pill working" title="The Cloud Run instance scales to zero when idle">
             <span className="dot" />
-            <span className="pill-label">Waking the backend...</span>
+            <span className="pill-label">Waking the Cloud Run instance...</span>
           </span>
         ) : (
           <span className="pill failed">

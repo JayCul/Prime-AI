@@ -334,9 +334,9 @@ A database is not an AI service, so this sits inside the rules'
 allowance for "non-AI third-party services (hosting, databases,
 frameworks)".
 
-Also note the free instance **sleeps after inactivity**, so the first
-request after a quiet period takes ~50s to wake. An analysis takes about
-two minutes on top of that, and Render's request timeout does not apply
+Also note the Cloud Run service **scales to zero when idle**, so the first
+request after a quiet period takes ~50s to cold start. An analysis takes
+about two minutes on top of that, and the request timeout does not apply
 because the run is kicked off in the background and progress arrives over
 SSE.
 

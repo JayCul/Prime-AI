@@ -34,7 +34,7 @@ export default function ResearchPage() {
   if (!findings) return <Loader message="Loading research..." />;
 
   return (
-    <div className="grid" style={{ gap: 16, maxWidth: 900 }}>
+    <div className="grid" style={{ gap: 16 }}>
       {parallelReady === false && (
         <div className="panel" style={{ borderColor: "rgba(217,83,79,0.4)" }}>
           <p className="panel-title" style={{ color: "var(--red-bright)" }}>

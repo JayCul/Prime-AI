@@ -74,18 +74,18 @@ export default function ActivityFeed({ events, limit = 200 }: { events: AgentEve
                 </span>
               )}
             </div>
-            {/* Capped to a readable measure. The feed used to sit in a
-                380px column; across the full width of a 1440px screen an
-                agent's paragraph ran to roughly 180 characters a line,
-                which is well past the point where the eye loses its
-                place returning to the next one. */}
+            {/* Capped, but at the wider of the two measures: the feed is
+                scanned for the one entry you want rather than read start
+                to finish, and 88ch left most of a full-width dock empty.
+                Uncapped is still wrong - across a 1440px screen an
+                agent's paragraph ran to roughly 180 characters a line. */}
             <div
               style={{
                 fontSize: 12.5,
                 color: "var(--text-muted)",
                 lineHeight: 1.5,
                 marginTop: 2,
-                maxWidth: "88ch",
+                maxWidth: "var(--measure-wide)",
               }}
             >
               {event.message}

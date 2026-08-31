@@ -88,7 +88,7 @@ export default function PostProductionPage() {
     : 0;
 
   return (
-    <div className="grid" style={{ gap: 16, maxWidth: 940 }}>
+    <div className="grid" style={{ gap: 16 }}>
       <div className="panel">
         <p className="panel-title">Scheduled coverage</p>
         <div className={`stat-value ${coverage < 100 ? "danger" : "ok"}`}>

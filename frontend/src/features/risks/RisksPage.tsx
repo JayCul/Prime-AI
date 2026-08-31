@@ -30,7 +30,7 @@ export default function RisksPage() {
   );
 
   return (
-    <div className="grid" style={{ gap: 14, maxWidth: 880 }}>
+    <div className="grid" style={{ gap: 14 }}>
       {sorted.map((risk) => (
         <div key={risk.id} className="panel">
           <div

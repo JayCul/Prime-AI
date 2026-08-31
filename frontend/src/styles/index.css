@@ -98,6 +98,17 @@
   --radius: 12px;
   --radius-sm: 8px;
 
+  /* How wide text is allowed to get, in one place rather than as a
+     different hardcoded pixel value on each page.
+
+     Only the activity feed gets a cap. Its entries are real paragraphs
+     that get read line after line, and uncapped they ran to about 180
+     characters across a wide screen, which is past the point where the
+     eye loses the start of the next line. Everything else the app calls
+     prose is one or two sentences of intro copy, where a cap bought no
+     readability and only left the right half of the panel empty. */
+  --measure-wide: 150ch;
+
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -556,7 +567,7 @@ body {
   color: var(--text-dim);
 }
 
-/* Shown while a sleeping free instance starts up. Deliberately calm:
+/* Shown while a scaled-to-zero Cloud Run instance starts up. Deliberately calm:
    amber, not red, because nothing has gone wrong. */
 .waking-note {
   display: flex;
@@ -905,6 +916,15 @@ body {
 .grid {
   display: grid;
   gap: 16px;
+}
+
+/* Short running text: loglines and the sentence or two that introduces a
+   page. Uncapped on purpose. The previous 620px held a logline to a
+   third of the panel it sat in, and these are too short for line length
+   to be the thing that matters. */
+.prose {
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 .grid-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));

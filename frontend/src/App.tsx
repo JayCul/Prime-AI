@@ -391,14 +391,14 @@ export default function App() {
           {running && <PageProgress label="Agents are working. Results appear as each one reports back." />}
 
           {/* Without this the whole page sits on "Loading..." with no
-              explanation, and the honest reason - a free instance is
-              starting - is invisible. */}
+              explanation, and the honest reason - a Cloud Run instance is
+              cold starting - is invisible. */}
           {waking && (
             <div className="waking-note" role="status">
               <span className="spinner" />
               <span>
-                <strong>Starting the backend.</strong> It runs on a free instance that
-                sleeps when idle and takes up to a minute to wake. Nothing is broken;
+                <strong>Waking the Google Cloud Run instance.</strong> The backend scales
+                to zero when idle and takes up to a minute to start. Nothing is broken;
                 this page will fill in by itself.
               </span>
             </div>

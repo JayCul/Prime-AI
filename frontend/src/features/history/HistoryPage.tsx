@@ -34,7 +34,7 @@ export default function HistoryPage({ refreshKey }: { refreshKey: number }) {
     );
 
   return (
-    <div className="grid" style={{ gap: 12, maxWidth: 900 }}>
+    <div className="grid" style={{ gap: 12 }}>
       {runs.map((run) => {
         const style = STATUS_STYLE[run.status] ?? { label: run.status, cls: "sev-low" };
         return (
