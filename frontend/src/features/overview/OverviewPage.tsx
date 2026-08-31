@@ -80,6 +80,9 @@ export default function OverviewPage({
   const { project, counts, budget, budget_derived } = overview;
   const utilization = budget_derived ? Math.round(budget_derived.utilization * 100) : 0;
   const overspend = (budget_derived?.contingency ?? 0) < 0;
+  // The schedule the agents produced, as opposed to an approved target.
+  const scheduledDays =
+    (overview.schedule as { days?: unknown[] } | null)?.days?.length ?? 0;
 
   return (
     <div className="stack">
@@ -104,9 +107,18 @@ export default function OverviewPage({
               <StatCta to="/budget">Break down the budget</StatCta>
             </div>
             <div>
+              {/* Two different numbers, and showing the wrong one read as
+                  "there is no schedule" on a film that had a nine-day one.
+                  `target_shoot_days` is what a human APPROVED, and is zero
+                  for every uploaded screenplay; the schedule the agents
+                  actually built is what someone looking at this wants. */}
               <span className="stat-label">Shooting days</span>
-              <div className="stat-value">{project.target_shoot_days}</div>
-              <div className="stat-sub">planned</div>
+              <div className="stat-value">
+                {scheduledDays > 0 ? scheduledDays : project.target_shoot_days}
+              </div>
+              <div className="stat-sub">
+                {scheduledDays > 0 ? "scheduled by the agents" : "planned"}
+              </div>
               <StatCta to="/schedule">Open the schedule</StatCta>
             </div>
             <div>
