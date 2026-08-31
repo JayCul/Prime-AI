@@ -5,6 +5,7 @@ Run:  .venv/Scripts/python.exe -m uvicorn app:app --reload --port 8000
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -50,6 +51,53 @@ app.include_router(projects.router)
 app.include_router(stream.router)
 app.include_router(script_upload.router)
 app.include_router(crisis.router)
+
+
+@app.get("/health/vertex")
+async def health_vertex() -> dict:
+    """Proves Vertex works IN THIS CONTAINER, with one tiny call.
+
+    /health only reports configuration, so it stayed green while every
+    analysis killed the instance. This isolates the variable: if one
+    minimal model call also kills it, the problem is the model client
+    itself rather than the volume or concurrency of a full run.
+
+    Deliberately small: one sentence, one model, no tools, no agents.
+    """
+    import asyncio
+    import time
+
+    started = time.monotonic()
+    try:
+        from google import genai
+
+        client = genai.Client(
+            vertexai=True,
+            project=os.environ.get("GOOGLE_CLOUD_PROJECT", ""),
+            location=os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1"),
+        )
+        # Off the event loop: the SDK does synchronous auth and transport
+        # work, and blocking here would stall the health checks that
+        # decide whether this instance stays alive.
+        reply = await asyncio.to_thread(
+            lambda: client.models.generate_content(
+                model=config.SPECIALIST_MODEL, contents="Reply with the word OK."
+            )
+        )
+        return {
+            "vertex": "ok",
+            "model": config.SPECIALIST_MODEL,
+            "reply": (reply.text or "").strip()[:40],
+            "seconds": round(time.monotonic() - started, 2),
+        }
+    except Exception as exc:
+        # Returned rather than raised, so a failure is visible in the
+        # browser instead of only in the logs.
+        return {
+            "vertex": "failed",
+            "error": f"{type(exc).__name__}: {exc}"[:400],
+            "seconds": round(time.monotonic() - started, 2),
+        }
 
 
 @app.get("/health")
