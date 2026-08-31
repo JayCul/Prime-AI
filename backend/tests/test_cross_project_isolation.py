@@ -107,3 +107,52 @@ def test_the_delete_route_is_registered_where_the_frontend_calls_it(repo):
         "the frontend calls DELETE /api/script; a slashed route 307s and the "
         "browser drops it"
     )
+
+
+def test_a_run_orphaned_by_a_restart_is_closed_out_on_boot(repo):
+    """A crash loses the in-memory "running" flag but leaves the row
+    saying RUNNING for ever, so the UI shows an analysis in progress that
+    nothing is working on. Seen on Render, where the container died the
+    instant an analysis began and the run sat at status=running with an
+    empty error."""
+    from api.deps import _fail_runs_orphaned_by_a_restart
+    from domain.enums import TaskStatus
+    from domain.models import AnalysisRun
+    from persistence.active_project import current_project_id
+
+    stranded = AnalysisRun(
+        project_id=current_project_id(),
+        objective_text="lost to a restart",
+        source_label="test",
+        status=TaskStatus.RUNNING,
+    )
+    repo.put(repo_mod.RUNS, stranded)
+
+    _fail_runs_orphaned_by_a_restart()
+
+    after = repo.get(repo_mod.RUNS, stranded.id, AnalysisRun)
+    assert after.status == TaskStatus.FAILED
+    assert "restarted" in after.error
+    assert after.finished_at is not None
+
+
+def test_boot_recovery_leaves_finished_runs_alone(repo):
+    from api.deps import _fail_runs_orphaned_by_a_restart
+    from domain.enums import TaskStatus
+    from domain.models import AnalysisRun
+    from persistence.active_project import current_project_id
+
+    done = AnalysisRun(
+        project_id=current_project_id(),
+        objective_text="already finished",
+        source_label="test",
+        status=TaskStatus.COMPLETED,
+        summary="all good",
+    )
+    repo.put(repo_mod.RUNS, done)
+
+    _fail_runs_orphaned_by_a_restart()
+
+    after = repo.get(repo_mod.RUNS, done.id, AnalysisRun)
+    assert after.status == TaskStatus.COMPLETED
+    assert after.summary == "all good"
