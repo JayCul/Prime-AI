@@ -20,8 +20,12 @@ services:
     healthCheckPath: /health
 
     envVars:
+      # Fully qualified on purpose. Render requires the patch number here
+      # and silently falls back to its own default otherwise - currently
+      # 3.14 - which is not the version this code is tested against.
+      # Matches local development exactly.
       - key: PYTHON_VERSION
-        value: "3.13"
+        value: "3.13.14"
 
       # --- Vertex AI ---------------------------------------------------
       - key: GOOGLE_GENAI_USE_VERTEXAI
