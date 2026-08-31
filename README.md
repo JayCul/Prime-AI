@@ -267,7 +267,7 @@ New > Blueprint, point it at this repository, then set the values marked
 | `GOOGLE_CREDENTIALS_JSON` | the entire service-account key JSON |
 | `PARALLEL_API_KEY` | from platform.parallel.ai |
 | `DATABASE_URL` | Neon's **pooled** connection string |
-| `PRIME_AI_ALLOWED_ORIGINS` | your Netlify URL, or leave unset to allow any |
+| `PRIME_AI_ALLOWED_ORIGINS` | comma-separated frontend origins, or leave unset to allow any |
 
 Two things that are easy to get wrong:
 

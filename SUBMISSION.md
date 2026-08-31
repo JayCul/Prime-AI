@@ -185,7 +185,7 @@ Postgres (Neon) · SQLite · Netlify
 | Newly created within the contest period | first commit 28 Aug 2026 |
 | Platform: web | React app, deployed |
 | Google Cloud used at runtime | Vertex AI (Gemini) and Cloud Run |
-| Hosted project URL | https://prymeai.netlify.app |
+| Hosted project URL | https://prime-ai.jayshub.xyz (also https://prymeai.netlify.app) |
 | Demo video, max 3 minutes, YouTube or Vimeo, English | **you must record it** |
 | Text description | this document |
 
