@@ -67,7 +67,16 @@ export default function App() {
   // Null until the first successful poll. If the backend is unreachable we
   // must NOT keep showing "running" - that was the old bug: a failed poll
   // was swallowed and the UI span forever.
+  // Three states, not two. A free Render instance sleeps after ~15
+  // minutes and takes about 50s to wake, during which every poll fails.
+  // Reporting that as "Backend unreachable" tells someone opening the
+  // link for the first time that the app is broken, when it is starting.
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
+  const [failedPolls, setFailedPolls] = useState(0);
+  // A ref, not the state value: the poll interval is created once with an
+  // empty dependency list, so it closes over the FIRST render's state and
+  // would never observe a later change.
+  const backendWasDown = useRef(false);
   const [lastRunId, setLastRunId] = useState<string | null>(null);
   const { events, agents, refreshAgents, resetEvents } = useAgentStream();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -136,7 +145,21 @@ export default function App() {
     const id = setInterval(async () => {
       try {
         const status = await getStatus();
+
+        // Recovering from an outage has to refetch the page's data, not
+        // just flip the badge. The overview is otherwise loaded once on
+        // mount and then only while an objective runs, so a visitor who
+        // arrived while the backend was asleep sat on "Loading project..."
+        // for ever, even after it woke - which is precisely what someone
+        // opening the link for the first time would experience.
+        if (backendWasDown.current) {
+          backendWasDown.current = false;
+          refresh();
+          refreshAgents();
+          setHistoryKey((k) => k + 1);
+        }
         setBackendUp(true);
+        setFailedPolls(0);
         setLastRunId(status.last_completed_run_id);
         setRunning((wasRunning) => {
           if (wasRunning && !status.objective_running) setHistoryKey((k) => k + 1);
@@ -147,8 +170,11 @@ export default function App() {
           refreshAgents();
         }
       } catch {
-        // Surface it instead of leaving a spinner up forever.
+        // Surface it instead of leaving a spinner up forever, but count
+        // the failures so a cold start reads as waking rather than dead.
+        backendWasDown.current = true;
         setBackendUp(false);
+        setFailedPolls((n) => n + 1);
       }
     }, POLL.status);
     return () => clearInterval(id);
@@ -184,6 +210,10 @@ export default function App() {
     setRunning(false);
     setHistoryKey((k) => k + 1);
   };
+
+  // ~50s of cold start at a 2.5s poll is 20 attempts; allow 32 before
+  // calling it genuinely unreachable.
+  const waking = backendUp === false && failedPolls <= 32;
 
   // Activity is the one count the shell already holds locally, from the
   // live event stream, so it does not come from the server's nav_counts.
@@ -244,7 +274,7 @@ export default function App() {
             nav so it reads as the studio's current state rather than
             another destination. */}
         <div className="rail-status">
-          <StatusPills running={running} backendUp={backendUp} />
+          <StatusPills running={running} backendUp={backendUp} waking={waking} />
         </div>
       </aside>
 
@@ -310,7 +340,7 @@ export default function App() {
                 there is room for the words that make them mean
                 something. */}
             <span className="topbar-status">
-              <StatusPills running={running} backendUp={backendUp} />
+              <StatusPills running={running} backendUp={backendUp} waking={waking} />
             </span>
             {/* On a phone these collapse to their icon: the words cost
                 more width than the header can spare, and both actions
@@ -359,6 +389,20 @@ export default function App() {
           {/* Scoped to the content area: the sidebar and the Cancel button
               in the topbar stay usable while a run is in flight. */}
           {running && <PageProgress label="Agents are working. Results appear as each one reports back." />}
+
+          {/* Without this the whole page sits on "Loading..." with no
+              explanation, and the honest reason - a free instance is
+              starting - is invisible. */}
+          {waking && (
+            <div className="waking-note" role="status">
+              <span className="spinner" />
+              <span>
+                <strong>Starting the backend.</strong> It runs on a free instance that
+                sleeps when idle and takes up to a minute to wake. Nothing is broken;
+                this page will fill in by itself.
+              </span>
+            </div>
+          )}
           <Routes>
             <Route path="/" element={<Navigate to="/overview" replace />} />
             <Route

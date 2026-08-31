@@ -556,6 +556,25 @@ body {
   color: var(--text-dim);
 }
 
+/* Shown while a sleeping free instance starts up. Deliberately calm:
+   amber, not red, because nothing has gone wrong. */
+.waking-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--amber);
+  background: var(--amber-dim);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.waking-note .spinner {
+  flex-shrink: 0;
+}
+
 /* --- stacked page layout --------------------------------------------- */
 
 /* Overview and Agents were a 1fr/380px split, which forced the activity
