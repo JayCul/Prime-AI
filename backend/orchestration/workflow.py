@@ -62,6 +62,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import config
+
 from google.adk.workflow import Edge, FunctionNode, JoinNode, START, Workflow, node
 
 from orchestration.resilient import TimeBoundedAgent
@@ -160,7 +162,7 @@ def build_production_workflow() -> Workflow:
     return Workflow(
         name="prime_ai_production",
         description="Director plans, script is broken down, specialists analyse, schedule and budget follow, Director synthesises.",
-        max_concurrency=4,
+        max_concurrency=config.MAX_CONCURRENCY,
         edges=[
             Edge(from_node=START, to_node=planner),
             Edge(from_node=planner, to_node=ingest),
@@ -206,7 +208,7 @@ def build_recovery_workflow() -> Workflow:
     return Workflow(
         name="prime_ai_recovery",
         description="Re-plan the schedule, re-cost it, check continuity, and recommend a decision.",
-        max_concurrency=3,
+        max_concurrency=config.MAX_CONCURRENCY,
         edges=[
             Edge(from_node=START, to_node=scheduling),
             Edge(from_node=START, to_node=continuity),

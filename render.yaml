@@ -62,4 +62,11 @@ services:
         sync: false
       - key: PRIME_AI_RUN_TIMEOUT_SECONDS
         value: "420"
+      # One specialist at a time. Each concurrent agent carries its own
+      # model client and conversation state, and a free instance has
+      # 512MB. Running the fan-out in parallel there killed the process
+      # outright: no Python error, no traceback, the container simply
+      # went away and came back. Slower, but it finishes.
+      - key: PRIME_AI_MAX_CONCURRENCY
+        value: "1"
 

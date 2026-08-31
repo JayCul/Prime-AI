@@ -92,6 +92,14 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 DB_PATH = BACKEND_ROOT / os.environ.get("PRIME_AI_DB_PATH", "prime_ai.db")
 
 # --- Orchestration --------------------------------------------------------
+# How many specialists may run at once. Four locally, where memory is not
+# scarce and the parallel fan-out is what makes a demo quick.
+#
+# A small container is different: each concurrent agent holds its own
+# model client and conversation state, and a 512MB instance has little
+# room. Set this to 1 there to trade demo speed for surviving the run.
+MAX_CONCURRENCY = int(os.environ.get("PRIME_AI_MAX_CONCURRENCY", "4"))
+
 # Hard ceiling on one analysis run. A hung agent must not be able to wedge
 # the studio indefinitely.
 RUN_TIMEOUT_SECONDS = float(os.environ.get("PRIME_AI_RUN_TIMEOUT_SECONDS", "420"))
